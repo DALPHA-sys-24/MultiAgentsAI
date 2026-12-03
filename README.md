@@ -151,14 +151,16 @@ print(res["accuracy_consensus"], res["accuracy_agents"])
 | Campagne | Question | Tâches |
 |---|---|---|
 | `quick_test` | le code tourne-t-il ? | 8 |
-| `hyperparameter_search` | meilleurs lr, optimiseur, weight decay par dataset et architecture | 96 |
+| `hyperparameter_search` | meilleurs lr, optimiseur, weight decay par dataset et architecture | 144 |
 | `alpha_sweep` | effet de α | 230 |
 | `lr_sweep` | effet du learning rate | 290 |
 | `tau_sweep` | effet de la température τ, poids w_k | 310 |
 | `k_sweep` | effet du nombre d'agents K | 360 |
-| `heterogeneous` | agents d'architectures différentes (resnet32+mobilenetv2…) | 120 |
+| `heterogeneous` | les paires de DML (resnet32, mobilenetv1, wide_resnet28_10) et d'autres paires | 320 |
 
 Méthodes (`configs/methods/`) : `global_interaction`, `global_interaction_additive`, `global_interaction_kl`, `global_interaction_kl_additive`, `local_interaction`, `local_interaction_additive`, `dml` ; α = 0 donne toujours les agents indépendants. Formules : [docs/GUIDE.md](docs/GUIDE.md#méthode).
+
+Réglages par défaut (`configs/defaults.yaml`) : la recette de DML, soit SGD Nesterov, lr 0.1 divisé par 10 à 60, 120 et 180 époques sur 200, batch 64, sans warmup. Avec `use_tuned_params: true`, les réglages de la recherche les remplacent quand elle existe pour le dataset et l'architecture ([détails](docs/GUIDE.md)).
 
 Nouvelle étude : copier une campagne et changer `methods`, `settings` ou `grid`. Essai sans toucher au fichier : `--set epochs=2 n_runs=1`.
 

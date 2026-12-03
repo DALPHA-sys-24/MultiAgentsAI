@@ -1,13 +1,20 @@
 # Réglages d'entraînement communs à toutes les expériences (agents, grand modèle, recherche).
 # Les autres fichiers reprennent celui-ci avec « defaults: [defaults] » et changent ce qu'il faut.
+# Recette de DML (Zhang et al. 2018, CIFAR-100, reprise de Wide ResNet) : SGD Nesterov 0.9, lr 0.1 divisé par 10
+# aux époques 60, 120 et 180, 200 époques, batch 64. Weight decay non précisé dans DML : 5e-4 comme Wide ResNet.
+# Avec use_tuned_params: true, les réglages de la recherche (results/hyperparameter_search/...) remplacent ceux-ci.
+# Avant le 2026-12-02 : lr 0.01, batch 128, warmup 5, lr_schedule cosine.
 epochs: 200
-batch_size: 128
+batch_size: 64
 optimizer: sgd              # sgd = momentum de Nesterov 0.9
-lr: 0.01
+lr: 0.1
 weight_decay: 0.0005
 wd_exclude_norm_bias: true  # pas de weight decay sur BatchNorm et biais
 optimizer_kwargs: null      # ex. {global_clipnorm: 1.0}
-warmup_epochs: 5
+warmup_epochs: 0            # DML : pas de warmup
+lr_schedule: step           # step : paliers (DML) ; cosine : décroissance cosinus jusqu'à 0
+lr_decay_at: [0.3, 0.6, 0.9]  # step : paliers en fraction des époques (x 200 = 60, 120, 180 ; x 50 = 15, 30, 45)
+lr_decay_factor: 0.1        # step : lr x 0.1 à chaque palier
 augment: true               # random crop + flip
 val_size: 5000              # validation tirée du train
 train_subset: null          # N premiers exemples du train (tests rapides)

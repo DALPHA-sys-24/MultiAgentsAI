@@ -46,7 +46,8 @@ from experiments.common import Experiment, Task, log
 # Réglages d'entraînement repris par les K agents et le grand modèle (les époques finales restent
 # celles de la campagne : les essais sont courts)
 TRANSFERRED = ("batch_size", "optimizer", "lr", "weight_decay", "wd_exclude_norm_bias",
-               "optimizer_kwargs", "warmup_epochs", "augment", "val_size", "precision")
+               "optimizer_kwargs", "warmup_epochs", "lr_schedule", "lr_decay_at", "lr_decay_factor",
+               "augment", "val_size", "precision")
 TUNED_FILE = "tuned_params.yaml"
 LEGACY_TUNED_FILE = "tuned_collaboration.json"     # avant le 2026-11-15 (config K agents complète)
 

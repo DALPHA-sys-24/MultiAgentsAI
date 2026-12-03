@@ -141,6 +141,8 @@ class Experiment:
             saved = json.load(f)
         if "experiment" in saved:
             saved["experiment"] = LEGACY_EXPERIMENT_NAMES.get(saved["experiment"], saved["experiment"])
+        if "lr" in saved and "lr_schedule" not in saved:
+            saved["lr_schedule"] = "cosine"     # dossiers d'avant le 2026-12-02 : seul schedule possible
         current = cfg.signature()
         diffs = [f"{k} : {saved[k]!r} (dossier) -> {v!r} (maintenant)"
                  for k, v in current.items() if k in saved and saved[k] != v]

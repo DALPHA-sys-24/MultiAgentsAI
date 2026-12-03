@@ -12,4 +12,4 @@ settings:
   n_workers: 8
   n_trials: 10                # par worker : 8 x 10 = 80 essais par (dataset, architecture)
 grid:
-  arch: [resnet20, resnet32, resnet56, mobilenetv2]
+  arch: [resnet20, resnet32, resnet56, mobilenetv2, mobilenetv1, wide_resnet28_10]   # mobilenetv1 et wide_resnet28_10 : paires de DML (heterogeneous)

@@ -85,3 +85,13 @@ def test_signature_ignores_extensible_settings():
     b = load_config(CollaborationConfig, overrides={"n_runs": 10, "steps_per_execution": 1, "alphas": [0, 1]})
     c = load_config(CollaborationConfig, overrides={"lr": 0.5})
     assert a.signature() == b.signature() != c.signature()
+
+
+def test_defaults_follow_dml_recipe():
+    """defaults.yaml = recette de DML ; la recherche garde ses réglages d'avant (cosinus, batch 128)."""
+    from collaborative_learning.utils.config import CollaborationConfig, HyperparamSearchConfig
+    cfg = load_config(CollaborationConfig, "configs/collaboration.yaml")
+    assert (cfg.optimizer, cfg.lr, cfg.batch_size, cfg.warmup_epochs, cfg.lr_schedule) == ("sgd", 0.1, 64, 0, "step")
+    assert cfg.train_kwargs()["lr_schedule"] == "step"
+    search = load_config(HyperparamSearchConfig, "configs/hyperparameter_search.yaml")
+    assert (search.lr_schedule, search.batch_size) == ("cosine", 128)

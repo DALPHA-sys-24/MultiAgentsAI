@@ -6,6 +6,10 @@ arch: resnet20
 loss: ce
 loss_form: multiplicative
 epochs: 20                  # par essai
+# Réglages fixes des essais, gardés comme avant le 2026-12-02 pour que les recherches déjà faites restent valables
+# (des paliers à 30/60/90 % n'ont pas de sens sur 20 époques) ; ils sont écrits dans tuned_params.yaml.
+batch_size: 128
+lr_schedule: cosine
 warmup_epochs: 1
 n_runs: 1
 n_workers: 4

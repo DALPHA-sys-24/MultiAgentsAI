@@ -27,7 +27,7 @@ from typing import Any, Dict, List, Optional, Union
 from collaborative_learning.core.consensus import available_strategies
 from collaborative_learning.core.losses import FORMS, available_losses
 from collaborative_learning.data import available_datasets
-from collaborative_learning.training.optimizers import DEFAULT_WD_EXCLUDE, available_optimizers
+from collaborative_learning.training.optimizers import DEFAULT_WD_EXCLUDE, LR_SCHEDULES, available_optimizers
 from collaborative_learning.utils.config_files import read_config_file
 
 CODE_DIR = os.path.dirname(os.path.abspath(__file__))  # dans le dépôt Git (pour le commit)
@@ -106,6 +106,10 @@ class BaseConfig:
     optimizer_kwargs: Optional[Union[Dict[str, Any], List[Dict[str, Any]]]] = opt(
         None, "Arguments en plus de l'optimiseur (JSON), ex. {\"global_clipnorm\": 1.0}.", kind="json")
     warmup_epochs: int = opt(5, "Époques de warmup linéaire du lr.")
+    lr_schedule: str = opt("cosine", "Schedule du lr : step (paliers, comme DML) ou cosine.", choices=LR_SCHEDULES)
+    lr_decay_at: List[float] = opt([0.3, 0.6, 0.9], "step : fractions de l'entraînement où le lr est multiplié "
+                                                    "par lr_decay_factor (0.3, 0.6, 0.9 x 200 = 60, 120, 180).", kind="list_float")
+    lr_decay_factor: float = opt(0.1, "step : facteur du lr à chaque palier.")
     augment: bool = opt(True, "Random crop + flip.")
 
     val_size: int = opt(5000, "Taille de la validation, tirée du train.")
@@ -197,6 +201,9 @@ class BaseConfig:
             weight_decay=self.weight_decay,
             wd_exclude=DEFAULT_WD_EXCLUDE if self.wd_exclude_norm_bias else (),
             warmup_epochs=self.warmup_epochs,
+            lr_schedule=self.lr_schedule,
+            lr_decay_at=self.lr_decay_at,
+            lr_decay_factor=self.lr_decay_factor,
             augment=self.augment,
             form=getattr(self, "loss_form", "multiplicative"),
             eval_on=self.eval_on,

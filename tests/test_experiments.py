@@ -107,7 +107,7 @@ def test_campaign_tasks_and_folders(tmp_path):
     assert names == [f"{group}/independent/alpha0_lr0.1", f"{group}/independent/alpha0_lr0.01",   # alpha = 0 : une fois
                      f"{group}/global_interaction/alpha1_lr0.1", f"{group}/global_interaction/alpha1_lr0.01",
                      f"{group}/dml/alpha1_lr0.1", f"{group}/dml/alpha1_lr0.01",
-                     "reference/fashion_mnist/resnet20_x2params_sgd_lr0.01"]                  # lr de base
+                     "reference/fashion_mnist/resnet20_x2params_sgd_lr0.1"]                  # lr de base
     assert len(camp.tasks()) == 7 * 2
     dml = runs[4].cfg
     assert (dml.loss_type, dml.loss_form, dml.lr, dml.alphas) == ("dml", "additive", 0.1, [1.0])
@@ -168,7 +168,7 @@ def test_campaign_heterogeneous_and_k_sweep_folders(tmp_path):
     names = [os.path.relpath(r.run_dir, tmp_path / "results").replace("\\", "/") for r in camp.runs()]
     assert "essai/fashion_mnist/resnet20+resnet32_2agents/global_interaction/alpha1" in names
     assert "essai/fashion_mnist/resnet20_2agents/dml/alpha1" in names
-    assert [n for n in names if n.startswith("reference")] == ["reference/fashion_mnist/resnet20_x2params_sgd_lr0.01"]
+    assert [n for n in names if n.startswith("reference")] == ["reference/fashion_mnist/resnet20_x2params_sgd_lr0.1"]
     camp = Campaign(write_campaign(tmp_path, {"num_agents": [2, 3], "alpha": [1]}))
     refs = [r for r in camp.runs() if r.experiment == "reference"]
     assert [r.cfg.num_agents for r in refs] == [2, 3]                     # un grand modèle par K
@@ -222,4 +222,15 @@ def test_heterogeneous_agents_take_tuned_params_of_their_architecture(tmp_path):
     cfg = runs["resnet20+resnet32"]
     assert (cfg.lr, cfg.optimizer, cfg.weight_decay) == ([0.004, 0.02], ["adamw", "sgd"], [0.0001, 0.0005])
     assert cfg.val_size == 3000                                  # réglage commun : celui du premier agent
-    assert runs["resnet20+mobilenetv2"].lr == 0.01               # pas de recherche pour mobilenetv2 : configs
+    assert runs["resnet20+mobilenetv2"].lr == 0.1               # pas de recherche pour mobilenetv2 : configs
+    assert cfg.lr_schedule == "cosine"                           # recherche d'avant le 2026-12-02 : cosinus
+    assert runs["resnet20+mobilenetv2"].lr_schedule == "step"    # sans recherche : défaut (DML)
+
+
+def test_heterogeneous_campaign_has_dml_table_2_pairs():
+    """La campagne heterogeneous contient les 6 paires de la table 2 de DML."""
+    from experiments.campaign import Campaign
+    folders = {os.path.basename(os.path.dirname(os.path.dirname(r.run_dir))) for r, _ in Campaign("heterogeneous").tasks()}
+    for pair in ["resnet32", "wide_resnet28_10+resnet32", "mobilenetv1+resnet32", "mobilenetv1",
+                 "wide_resnet28_10+mobilenetv1", "wide_resnet28_10"]:
+        assert f"{pair}_2agents" in folders

@@ -51,7 +51,7 @@ Ordre de lecture des configs pour un point de campagne (la dernière valeur gagn
 │   │   └── callbacks.py        AgentHistoryCallback, ConvergenceTracker
 │   ├── models/                 architectures des agents, registre @register_model
 │   │   ├── registry.py, layers.py
-│   │   ├── resnet.py, mobilenet.py
+│   │   ├── resnet.py, mobilenet.py, wide_resnet.py, inception.py
 │   │   └── agent.py            AgentNetwork = backbone + tête
 │   ├── data/
 │   │   ├── datasets.py         Fashion-MNIST, CIFAR-10/100, registre @register_dataset
@@ -244,7 +244,20 @@ alphas: [0, 1, 10]
 
 Les anciens fichiers JSON (dont les `config.json` des dossiers de résultats) restent lisibles. Les clés qui commencent par `_` sont des commentaires.
 
-Dans une campagne, la config d'un point est : `collaboration.yaml` < `datasets/<dataset>.yaml` < `methods/<méthode>.yaml` < `tuned_params.yaml` (si `use_tuned_params: true` ; seuls batch, optimiseur, lr, weight decay, warmup, augmentation, val_size, précision sont repris) < `settings` < valeurs du point de la grille. `--set clé=valeur` remplace un `settings` sans toucher au fichier.
+Dans une campagne, la config d'un point est : `collaboration.yaml` < `datasets/<dataset>.yaml` < `methods/<méthode>.yaml` < `tuned_params.yaml` (si `use_tuned_params: true` ; seuls batch, optimiseur, lr, weight decay, warmup, schedule du lr, augmentation, val_size, précision sont repris) < `settings` < valeurs du point de la grille. `--set clé=valeur` remplace un `settings` sans toucher au fichier.
+
+**Réglages par défaut = recette de DML.** `configs/defaults.yaml` reprend la recette de DML (Zhang et al. 2018, CIFAR-100,
+venue de Wide ResNet) : SGD Nesterov 0.9, lr 0.1, `lr_schedule: step` (lr × 0.1 à 30, 60 et 90 % des époques, soit
+60, 120 et 180 sur 200), 200 époques, batch 64, pas de warmup, weight decay 5e-4, crop + flip. Avec
+`use_tuned_params: true`, si `results/hyperparameter_search/<dataset>/<arch>/tuned_params.yaml` existe, ses réglages
+remplacent ceux-ci ; sinon ce sont ceux de `defaults.yaml`. Pour une paire hétérogène, il faut une recherche pour chaque
+architecture, sinon les deux agents prennent les défauts. La recherche garde ses propres réglages fixes (cosinus,
+batch 128, warmup 1) et les écrit dans `tuned_params.yaml` : un agent réglé est donc entraîné comme pendant sa recherche.
+Avant le 2026-12-02, les défauts étaient lr 0.01, batch 128, warmup 5 et cosinus (`lr_schedule: cosine`).
+
+Attention : la forme multiplicative multiplie le pas effectif par environ 2L_k + αI_k. Avec lr 0.1 en SGD, elle peut
+diverger au début de l'entraînement (observé en octobre sur Fashion-MNIST : accuracy au hasard, même à α = 0 avec L_k²).
+Si c'est le cas, réduire son lr (`--set lr=0.01`) ou remettre `warmup_epochs: 5`.
 
 Ajouter un réglage : ajouter un champ dans la dataclass (`mon_reglage: float = opt(0.5, "explication")`). L'option `--mon-reglage` et la vérification sont créées automatiquement ; il reste à le transmettre là où il sert. Il peut alors aller dans `settings` ou `grid` d'une campagne.
 
@@ -289,7 +302,10 @@ les figures par agent et par classe ont donc un panneau par graine. Seul K ≥ 2
 **Agents hétérogènes** : `arch` donne une architecture par agent, séparées par `+` (ou une liste YAML) :
 `arch: resnet32+mobilenetv2` entraîne 2 agents différents ensemble (K = nombre d'architectures, `num_agents` est alors
 ignoré). Dossier : `<campagne>/<dataset>/resnet32+mobilenetv2_2agents/<méthode>/<point>/`. Dans une campagne, mettre
-plusieurs paires dans la grille : `grid: {arch: [resnet32+mobilenetv2, resnet56+resnet20, resnet32]}`. α = 0 donne les
+plusieurs paires dans la grille : `grid: {arch: [resnet32+mobilenetv2, resnet56+resnet20, resnet32]}`. La campagne
+`heterogeneous` contient les 6 paires de la table 2 de DML (resnet32 ×2, wide_resnet28_10+resnet32, mobilenetv1+resnet32,
+mobilenetv1 ×2, wide_resnet28_10+mobilenetv1, wide_resnet28_10 ×2) et nos deux paires (resnet32+mobilenetv2,
+resnet56+resnet20). α = 0 donne les
 mêmes architectures entraînées seules, la référence naturelle (comme dans DML). Pas de grand modèle pour une paire
 hétérogène. Avec `use_tuned_params: true`, chaque agent prend l'optimiseur, le lr et le weight decay de la recherche de
 SON architecture (il faut une recherche par architecture, sinon ce sont les valeurs des configs) ; à la main :
@@ -369,8 +385,25 @@ collaborative_learning/models/
 ├── layers.py     # blocs communs (conv_bn, depthwise_bn)
 ├── resnet.py     # famille ResNet
 ├── mobilenet.py  # famille MobileNet
+├── wide_resnet.py  # Wide ResNet (WRN-28-10 de DML)
+├── inception.py  # InceptionV1 / GoogLeNet, version CIFAR
 └── agent.py      # AgentNetwork = backbone + tête de classification
 ```
+
+Modèles disponibles (`available_models()`), avec leur taille sur CIFAR-100 :
+
+| Nom | Modèle | Paramètres |
+|---|---|---|
+| `resnet20`, `resnet32`, `resnet44`, `resnet56`, `resnet110` | ResNet CIFAR (6n + 2) | 0.28M à 1.7M (resnet32 : 0.5M) |
+| `resnet18`, `resnet34` | ResNet ImageNet, stem 3x3 | 11M, 21M |
+| `mobilenetv1` | MobileNet v1 | 3.3M |
+| `mobilenetv2`, `mobilenetv2_0.5` | MobileNet v2 | 2.4M, 0.8M |
+| `wide_resnet16_4`, `wide_resnet28_2`, `wide_resnet28_10` | Wide ResNet WRN-d-k | 2.8M, 1.5M, 36.5M |
+| `inceptionv1` | InceptionV1 (GoogLeNet), stem 3x3 192 filtres | 6.0M |
+
+Les modèles de DML (Zhang et al., 2018, table 1) sont `resnet32` (0.5M), `mobilenetv1` (3.3M), `wide_resnet28_10`
+(36.5M) et `inceptionv1`. Les trois premiers ont exactement la taille de l'article ; leur InceptionV1 compte 7.8M
+paramètres, sans détail de son adaptation à CIFAR : la nôtre (stem 3x3, filtres de l'article) en compte 6.0M.
 
 Seuls les noms enregistrés peuvent être chargés ; un nom inconnu lève une erreur qui liste les modèles disponibles.
 
@@ -533,7 +566,7 @@ Les autres réglages (jeu de données, `arch`, `epochs` par essai...) sont fixé
 
 Relancer complète la recherche jusqu'à n_workers × n_trials essais terminés : une recherche finie n'est pas refaite (augmenter n_trials pour ajouter des essais).
 
-Toutes les architectures d'un coup : `grid: {arch: [resnet20, resnet32, resnet56, mobilenetv2]}` dans la campagne `hyperparameter_search` (une recherche par dataset et par architecture). Les agents hétérogènes (`arch: resnet32+mobilenetv2`) prennent chacun l'optimiseur, le lr et le weight decay de la recherche de leur architecture ; les réglages communs (batch, warmup...) viennent de celle du premier agent.
+Toutes les architectures d'un coup : `grid: {arch: [resnet20, resnet32, resnet56, mobilenetv2, mobilenetv1, wide_resnet28_10]}` dans la campagne `hyperparameter_search` (une recherche par dataset et par architecture). Les agents hétérogènes (`arch: resnet32+mobilenetv2`) prennent chacun l'optimiseur, le lr et le weight decay de la recherche de leur architecture ; les réglages communs (batch, warmup...) viennent de celle du premier agent.
 
 ### Sur le cluster
 
@@ -560,8 +593,8 @@ Campagnes fournies :
 | `lr_sweep` | 6 variantes de l'interaction (globale, KL, locale) et DML, α = 1, lr ∈ {0.1, 0.01, 0.001, 0.0001}, K = 3, 5 graines, grand modèle au lr* | 290 |
 | `tau_sweep` | 6 variantes de l'interaction (globale, KL, locale), α = 10, τ ∈ {0.1, 0.3, 1, 3, 10}, K = 3, 5 graines, 50 époques, poids w_k par classe | 310 |
 | `k_sweep` | K ∈ {2, 3, 5, 8}, 7 méthodes, α ∈ {0, 1}, cifar10 et cifar100, 50 époques, un grand modèle par K | 360 |
-| `hyperparameter_search` | resnet20, resnet32, resnet56, mobilenetv2 sur fashion_mnist, cifar10, cifar100, 8 workers × 10 essais | 96 |
-| `heterogeneous` | agents hétérogènes sur cifar100 : resnet32+mobilenetv2, resnet56+resnet20 et 2 × resnet32 (contrôle), 7 méthodes, α ∈ {0, 1}, 200 époques | 120 |
+| `hyperparameter_search` | resnet20, resnet32, resnet56, mobilenetv2, mobilenetv1, wide_resnet28_10 sur fashion_mnist, cifar10, cifar100, 8 workers × 10 essais | 144 |
+| `heterogeneous` | 2 agents sur cifar100 : les 6 paires de la table 2 de DML (resnet32, mobilenetv1, wide_resnet28_10) + resnet32+mobilenetv2 et resnet56+resnet20, 7 méthodes, α ∈ {0, 1}, 200 époques | 320 |
 | `quick_test` | test local sur CPU (2 époques, 500 images) | 8 |
 
 ### Balayage du learning rate (`lr_sweep`)
@@ -587,7 +620,7 @@ Ils vérifient : la CE quand K = 1 (et `L_k²` avec `single_agent_loss="form"`),
 
 ## Points d'attention
 
-- **Échelle des losses multiplicatives.** `L_k * (L_k + alpha * (L_loc + L_glob))` vaut environ 16 au départ sur 10 classes, puis tend vers 0 plus vite que la CE. Avec SGD à lr 0.1, le pas effectif est donc plus grand au début et plus petit à la fin que pour la référence. Le warmup (5 epochs) limite le premier effet ; si les agents décrochent en fin d'entraînement, c'est la piste à regarder.
+- **Échelle des losses multiplicatives.** `L_k * (L_k + alpha * (L_loc + L_glob))` vaut environ 16 au départ sur 10 classes, puis tend vers 0 plus vite que la CE. Avec SGD à lr 0.1, le pas effectif est donc plus grand au début et plus petit à la fin que pour la référence. Un warmup (`warmup_epochs: 5`, 0 par défaut comme DML) limite le premier effet ; si les agents décrochent en fin d'entraînement, c'est la piste à regarder.
 - **Weight decay.** Le `train_step` n'ajoute pas les régularisations des couches (`self.losses`), d'où le weight decay porté par l'optimiseur. Il ne s'applique plus aux paramètres de BatchNorm ni aux biais (`wd_exclude_norm_bias: false` pour l'ancien comportement).
 - **`ConvergenceTracker`** : sans `reference_weights`, il doit garder les poids de chaque epoch jusqu'à la fin pour mesurer la distance aux poids finaux. Pour les gros modèles, utiliser `ConvergenceTracker(snapshot_dir="auto")` (sur disque) ou fournir `reference_weights`.
 - **Téléchargement des données.** Keras télécharge CIFAR-10 depuis cs.toronto.edu au premier appel. Sur un nœud de cluster sans internet, lancer `load_dataset` une fois sur le nœud de connexion (cache dans `~/.keras/datasets`).

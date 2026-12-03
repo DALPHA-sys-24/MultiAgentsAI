@@ -59,7 +59,9 @@ INDEPENDENT = "independent"                 # méthode utilisée pour alpha = 0
 GROUP_KEYS = ("dataset", "arch", "num_agents")   # déjà dans le chemin, pas dans le nom du point
 TUNED_FILE, LEGACY_TUNED_FILE = "tuned_params.yaml", "tuned_collaboration.json"
 TUNED_KEYS = ("batch_size", "optimizer", "lr", "weight_decay", "wd_exclude_norm_bias", "optimizer_kwargs",
-              "warmup_epochs", "augment", "val_size", "precision")
+              "warmup_epochs", "lr_schedule", "lr_decay_at", "lr_decay_factor", "augment", "val_size", "precision")
+# Recherches d'avant le 2026-12-02 (défaut cosinus) : leur tuned_params.yaml n'a pas lr_schedule
+LEGACY_TUNED_DEFAULTS = {"lr_schedule": "cosine"}
 # Agents hétérogènes : réglages propres à chaque agent (ceux de son architecture) ; les autres réglages
 # (batch, warmup, augmentation...) sont communs : ceux de l'architecture du premier agent.
 PER_AGENT_TUNED_KEYS = ("optimizer", "lr", "weight_decay", "optimizer_kwargs")
@@ -143,7 +145,7 @@ class Campaign:
         for name in (TUNED_FILE, LEGACY_TUNED_FILE):
             path = os.path.join(folder, name)
             if os.path.exists(path):
-                values = read_raw(path)
+                values = {**LEGACY_TUNED_DEFAULTS, **read_raw(path)}
                 return {k: v for k, v in values.items() if k in TUNED_KEYS}, path
         return {}, None
 

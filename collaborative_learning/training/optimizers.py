@@ -99,10 +99,46 @@ def exclude_norm_and_bias(optimizer: tf.keras.optimizers.Optimizer,
     return optimizer
 
 
-def make_lr_schedule(lr: float, epochs: int, steps_per_epoch: int, warmup_epochs: int = 5):
-    """Warmup linéaire puis décroissance cosinus jusqu'à 0."""
+LR_SCHEDULES = ("step", "cosine")
+
+
+class WarmupStepDecay(tf.keras.optimizers.schedules.LearningRateSchedule):
+    """
+    Warmup linéaire (optionnel) puis lr multiplié par `factor` à chaque frontière (en pas d'entraînement).
+    Recette de DML / Wide ResNet : lr 0.1, divisé par 10 aux époques 60, 120 et 180 sur 200.
+    """
+
+    def __init__(self, lr: float, boundaries: Sequence[int], factor: float = 0.1, warmup_steps: int = 0):
+        super().__init__()
+        self.lr, self.boundaries, self.factor, self.warmup_steps = float(lr), [int(b) for b in boundaries], float(factor), int(warmup_steps)
+
+    def __call__(self, step):
+        step = tf.cast(step, tf.float32)
+        n_drops = tf.add_n([tf.cast(step >= b, tf.float32) for b in self.boundaries]) if self.boundaries else 0.0
+        lr = self.lr * tf.pow(self.factor, n_drops)
+        if self.warmup_steps:
+            lr = tf.where(step < self.warmup_steps, self.lr * step / self.warmup_steps, lr)
+        return lr
+
+    def get_config(self):
+        return {"lr": self.lr, "boundaries": self.boundaries, "factor": self.factor, "warmup_steps": self.warmup_steps}
+
+
+def make_lr_schedule(lr: float, epochs: int, steps_per_epoch: int, warmup_epochs: int = 5,
+                     schedule: str = "cosine", decay_at: Sequence[float] = (0.3, 0.6, 0.9),
+                     decay_factor: float = 0.1):
+    """
+    schedule="cosine" : warmup linéaire puis décroissance cosinus jusqu'à 0.
+    schedule="step" : warmup linéaire puis lr x decay_factor à chaque fraction decay_at de l'entraînement
+    (0.3, 0.6, 0.9 sur 200 époques = époques 60, 120, 180, comme DML ; sur 50 époques : 15, 30, 45).
+    """
     total_steps = epochs * steps_per_epoch
     warmup_steps = warmup_epochs * steps_per_epoch
+    if schedule == "step":
+        boundaries = [round(f * epochs) * steps_per_epoch for f in decay_at]
+        return WarmupStepDecay(lr, boundaries, decay_factor, warmup_steps)
+    if schedule != "cosine":
+        raise ValueError(f"lr_schedule inconnu : {schedule!r} (choix : {LR_SCHEDULES})")
     return tf.keras.optimizers.schedules.CosineDecay(
         initial_learning_rate=0.0 if warmup_steps else lr,
         decay_steps=max(1, total_steps - warmup_steps),
@@ -131,9 +167,12 @@ def build_agent_optimizers(
     warmup_epochs: int = 5,
     optimizer_kwargs: Union[Dict[str, Any], Sequence[Dict[str, Any]], None] = None,
     wd_exclude: Optional[Sequence[str]] = DEFAULT_WD_EXCLUDE,
+    lr_schedule: str = "cosine",
+    lr_decay_at: Sequence[float] = (0.3, 0.6, 0.9),
+    lr_decay_factor: float = 0.1,
 ) -> List[tf.keras.optimizers.Optimizer]:
     """
-    Un optimiseur neuf par agent, chacun avec son propre schedule warmup + cosinus.
+    Un optimiseur neuf par agent, chacun avec son propre schedule (warmup + cosinus ou paliers, voir make_lr_schedule).
 
     optimizer, lr, weight_decay et optimizer_kwargs acceptent soit une valeur commune,
     soit une liste (une valeur par agent). Le weight decay est porté par l'optimiseur,
@@ -146,7 +185,8 @@ def build_agent_optimizers(
     wds = _per_agent(weight_decay, num_agents, "weight_decay")
     extras = _per_agent(optimizer_kwargs or {}, num_agents, "optimizer_kwargs")
     opts = [
-        choix_optimiseur(name, learning_rate=make_lr_schedule(lr_k, epochs, steps_per_epoch, warmup_epochs),
+        choix_optimiseur(name, learning_rate=make_lr_schedule(lr_k, epochs, steps_per_epoch, warmup_epochs,
+                                                                lr_schedule, lr_decay_at, lr_decay_factor),
                          weight_decay=wd_k, **extra)
         for name, lr_k, wd_k, extra in zip(names, lrs, wds, extras)
     ]

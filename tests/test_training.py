@@ -97,3 +97,20 @@ def test_eval_on_best(tmp_path, tiny_data):
                                warmup_epochs=0, augment=False, seed=0, jit_compile=False,
                                checkpoint_dir=str(tmp_path / "b"), eval_on="best", **TINY)
     assert res["evaluated_on"] == "best"
+
+
+def test_step_schedule_follows_dml_recipe():
+    """step : lr 0.1, x0.1 aux époques 60, 120, 180 sur 200 (fractions 0.3, 0.6, 0.9), comme DML."""
+    from collaborative_learning.training.optimizers import make_lr_schedule
+    sched = make_lr_schedule(0.1, epochs=200, steps_per_epoch=10, warmup_epochs=0, schedule="step")
+    lrs = {epoch: float(sched(epoch * 10)) for epoch in (0, 59, 60, 119, 120, 180, 199)}
+    expected = {0: 0.1, 59: 0.1, 60: 0.01, 119: 0.01, 120: 1e-3, 180: 1e-4, 199: 1e-4}
+    assert all(abs(lrs[e] - v) < 1e-5 * v for e, v in expected.items()), lrs
+    warm = make_lr_schedule(0.1, epochs=50, steps_per_epoch=10, warmup_epochs=2, schedule="step")
+    assert abs(float(warm(10)) - 0.05) < 1e-6 and abs(float(warm(15 * 10)) - 0.01) < 1e-7   # 0.3 x 50 = 15
+
+
+def test_step_schedule_trains(tiny_data):
+    out = run_multi_experiment(tiny_data, num_agents=2, epochs=2, batch_size=32, lr_schedule="step",
+                               warmup_epochs=0, evaluate_test=False, **TINY)
+    assert out is not None
