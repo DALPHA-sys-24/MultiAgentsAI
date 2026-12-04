@@ -47,8 +47,9 @@ def agent_archs(arch) -> List[str]:
 def is_heterogeneous(arch) -> bool:
     return len(agent_archs(arch)) > 1
 
-# Stratégie de consensus imposée quand alpha = 0 (agents indépendants)
-STRATEGY_NO_INTERACTION = "majority"
+# Stratégie de consensus quand alpha = 0 (agents indépendants) : la même que les méthodes
+# avec interaction, pour que le consensus des indépendants soit comparable
+STRATEGY_NO_INTERACTION = "simplicial"
 # alpha = 0 : agents indépendants, chacun en cross-entropy classique (loss "independent", forme additive)
 LOSS_NO_INTERACTION = "independent"
 FORM_NO_INTERACTION = "additive"
@@ -96,7 +97,7 @@ class BaseConfig:
     dataset: str = opt("cifar10", "Jeu de données.", choices=available_datasets())
 
     epochs: int = opt(200, "Nombre d'époques.")
-    batch_size: int = opt(128, "Taille de batch.")
+    batch_size: int = opt(64, "Taille de batch.")
     optimizer: Union[str, List[str]] = opt("sgd", "Un nom pour tous les agents, ou un par agent.",
                                            choices=available_optimizers(), kind="per_agent")
     lr: Union[float, List[float]] = opt(0.1, "Un lr pour tous les agents, ou un par agent.", kind="per_agent")
@@ -105,11 +106,14 @@ class BaseConfig:
     wd_exclude_norm_bias: bool = opt(True, "Pas de weight decay sur BatchNorm et biais (false = ancien comportement).")
     optimizer_kwargs: Optional[Union[Dict[str, Any], List[Dict[str, Any]]]] = opt(
         None, "Arguments en plus de l'optimiseur (JSON), ex. {\"global_clipnorm\": 1.0}.", kind="json")
-    warmup_epochs: int = opt(5, "Époques de warmup linéaire du lr.")
-    lr_schedule: str = opt("cosine", "Schedule du lr : step (paliers, comme DML) ou cosine.", choices=LR_SCHEDULES)
+    warmup_epochs: int = opt(0, "Époques de warmup linéaire du lr.")
+    lr_schedule: str = opt("step", "Schedule du lr : step (paliers, comme DML) ou cosine.", choices=LR_SCHEDULES)
     lr_decay_at: List[float] = opt([0.3, 0.6, 0.9], "step : fractions de l'entraînement où le lr est multiplié "
                                                     "par lr_decay_factor (0.3, 0.6, 0.9 x 200 = 60, 120, 180).", kind="list_float")
     lr_decay_factor: float = opt(0.1, "step : facteur du lr à chaque palier.")
+    grad_clip_norm: Optional[float] = opt(None, "Borne de la norme globale du gradient de chaque agent "
+                                                "(global_clipnorm Keras) ; null = pas de clipping.",
+                                          kind="float_or_none")
     augment: bool = opt(True, "Random crop + flip.")
     augment_flip: bool = opt(True, "Flip horizontal dans l'augmentation (false pour les chiffres : MNIST).")
 
@@ -205,6 +209,7 @@ class BaseConfig:
             lr_schedule=self.lr_schedule,
             lr_decay_at=self.lr_decay_at,
             lr_decay_factor=self.lr_decay_factor,
+            grad_clip_norm=self.grad_clip_norm,
             augment=self.augment,
             augment_flip=self.augment_flip,
             form=getattr(self, "loss_form", "multiplicative"),
@@ -252,10 +257,8 @@ class CollaborationConfig(TrainConfig):
     arch: str = opt("resnet20", "Architecture des agents ; une par agent séparées par + pour des agents "
                                 "hétérogènes (ex. resnet32+mobilenetv2 : num_agents vaut alors 2).")
     alphas: List[float] = opt([1.0], "Valeur(s) de alpha : une seule = un run simple, plusieurs = un balayage "
-                                     "(alpha = 0 : agents indépendants en cross-entropy, vote majoritaire).",
+                                     "(alpha = 0 : agents indépendants en cross-entropy, consensus simplicial).",
                          kind="list_float")
-    lr: Union[float, List[float]] = opt(0.01, "Un lr pour tous les agents, ou un par agent "
-                                              "(0.1 fait diverger la loss multiplicative).", kind="per_agent")
 
     def validate(self):
         # agents hétérogènes : arch = "a+b" (ou liste [a, b]) ; K = nombre d'architectures
@@ -290,7 +293,7 @@ class CollaborationConfig(TrainConfig):
     def setup_for(self, alpha: float) -> Dict[str, str]:
         """
         Loss, forme et consensus pour un alpha. alpha = 0 : agents indépendants, chacun en
-        cross-entropy classique, consensus par vote majoritaire. Sinon : ceux de la config.
+        cross-entropy classique, consensus simplicial (comme les autres méthodes). Sinon : ceux de la config.
         """
         if alpha == 0:
             return {"loss_type": LOSS_NO_INTERACTION, "loss_form": FORM_NO_INTERACTION,
@@ -298,7 +301,7 @@ class CollaborationConfig(TrainConfig):
         return {"loss_type": self.loss_type, "loss_form": self.loss_form, "strategy": self.strategy}
 
     def strategy_for(self, alpha: float) -> str:
-        """Vote majoritaire sans interaction (alpha = 0), sinon la stratégie de la config."""
+        """Stratégie de consensus pour un alpha (simplicial sans interaction)."""
         return self.setup_for(alpha)["strategy"]
 
 
@@ -315,7 +318,6 @@ class ReferenceConfig(BaseConfig):
     num_agents: int = opt(5, "Nombre d'agents K : le grand modèle a autant de paramètres que K agents.")
     width: Optional[float] = opt(None, "Largeur imposée (défaut : calculée à partir de num_agents).",
                                  kind="float_or_none")
-    lr: Union[float, List[float]] = opt(0.01, "lr du grand modèle.", kind="per_agent")
     loss: str = opt("ce", "Loss : cross-entropy, ou même forme que les agents avec I_k = 0 "
                           "(L_k² en multiplicatif).", choices=REFERENCE_LOSSES)
     loss_form: str = opt("multiplicative", "Forme utilisée si loss = same_as_agents.", choices=FORMS)

@@ -59,7 +59,7 @@ METHOD_LABELS = {"global_interaction": "interaction globale", "dml": "DML", INDE
                  "local_interaction": "interaction locale", "local_interaction_additive": "interaction locale (additive)",
                  "local_interaction_kl": "interaction locale KL",
                  "local_interaction_kl_additive": "interaction locale KL (additive)"}
-PARAM_LABELS = {"alpha": "alpha  (0 = agents indépendants, cross-entropy + vote majoritaire)",
+PARAM_LABELS = {"alpha": "alpha  (0 = agents indépendants en cross-entropy)",
                 "lr": "learning rate des agents (échelle log)",
                 "temperature": "température τ des poids de confiance w_k = softmax(−H_k / τ)  (échelle log)"}
 LOG_PARAMS = ("lr", "weight_decay", "temperature")
@@ -120,6 +120,8 @@ def load_entry(run_dir: str, method: Optional[str] = None, point: Optional[Dict[
     """Un dossier de K agents fusionné : config, résultats, méthode et valeurs de la grille."""
     cfg, res = _read_json(os.path.join(run_dir, "config.json")), _read_json(os.path.join(run_dir, "results.json"))
     if cfg is None or res is None or not res.get("runs"):
+        if res is not None and res.get("failed_runs"):
+            log.warning("[figures] %s : tous les runs ont divergé ou se sont effondrés", run_dir)
         return None
     method = method or res.get("method") or cfg.get("method") or f"{cfg.get('loss_type')}_{cfg.get('loss_form')}"
     return {"dir": run_dir, "config": cfg, "results": res, "method": method, "point": dict(point or {})}
@@ -147,6 +149,8 @@ def rows_of(entry: dict) -> List[dict]:
     for r in entry["results"]["runs"]:
         row = dict(r)
         row.update({k: v for k, v in entry["point"].items() if k != "alpha"})
+        for i, acc in enumerate(r.get("accuracy_agents") or []):
+            row[f"accuracy_agent{i + 1}"] = acc            # agents hétérogènes : un panneau par agent
         hist = r.get("history") or {}
         epoch = (r.get("best_epoch") or 0) - 1 if r.get("evaluated_on") == "best" else -1
         for name, key in CONFIDENCE_KEYS.items():
@@ -563,7 +567,7 @@ def agent_columns(entries) -> List[str]:
 
 
 def write_summary_csv(entries, reference, params: Sequence[str], path: str) -> None:
-    header = ["method", *params, "alpha", "loss", "strategy", "n_seeds", "run_dir"]
+    header = ["method", *params, "alpha", "loss", "strategy", "n_seeds", "n_diverged", "n_collapsed", "run_dir"]
     for name, _ in SUMMARY_METRICS:
         header += [f"{name}_median", f"{name}_q05", f"{name}_q95"]
     agents = agent_columns(entries)           # accuracy de chaque agent (utile surtout pour des agents hétérogènes)
@@ -576,8 +580,10 @@ def write_summary_csv(entries, reference, params: Sequence[str], path: str) -> N
             by_alpha.setdefault(float(r["alpha"]), []).append(r)
         for a in sorted(by_alpha):
             rs = by_alpha[a]
+            counts = (e["results"].get("summary") or {}).get(f"{a:g}") or {}
             row = [e["method"], *[fmt(value_of(e, rs[0], p)) for p in params], fmt(a),
-                   f"{rs[0].get('loss_type')} ({rs[0].get('loss_form')})", rs[0].get("strategy"), len(rs), e["dir"]]
+                   f"{rs[0].get('loss_type')} ({rs[0].get('loss_form')})", rs[0].get("strategy"), len(rs),
+                   counts.get("n_diverged", 0), counts.get("n_collapsed", 0), e["dir"]]
             for _, key in SUMMARY_METRICS:
                 row += [f"{v:.6g}" for v in stats([r.get(key) for r in rs])]
             for i in range(len(agents)):
@@ -586,8 +592,10 @@ def write_summary_csv(entries, reference, params: Sequence[str], path: str) -> N
     if reference:
         runs = reference["results"]["runs"]
         lr = reference.get("lr")
+        summary = reference["results"].get("summary") or {}
         row = ["grand modèle seul", *[fmt(lr) if p == "lr" else "" for p in params], "",
-               reference["config"].get("loss", "ce"), "", len(runs), reference["dir"]]
+               reference["config"].get("loss", "ce"), "", len(runs), summary.get("n_diverged", 0),
+               summary.get("n_collapsed", 0), reference["dir"]]
         for name, _ in SUMMARY_METRICS:
             key = {"consensus": "accuracy", "nll_consensus": "nll", "ece_consensus": "ece"}.get(name)
             row += [f"{v:.6g}" for v in stats([r[key] for r in runs])] if key else ["", "", ""]
@@ -626,11 +634,17 @@ def plot_entries(entries, reference, params: Sequence[str], out_dir: str, title:
     path = os.path.join(out_dir, "summary.csv")
     write_summary_csv(entries, reference, [p for p in params if p != "alpha"], path)
     out["summary"] = [path]
+    agents = agent_columns(entries)
+    heterogeneous = "+" in str(entries[0]["config"].get("arch", ""))
     for param in params:
         others = [p for p in params if p != param]
-        fig = plot_vs_param(entries, reference, param, ["accuracy_consensus", "accuracy_agent_median"],
-                            [f"Consensus — {title}", "Agent médian (un agent seul)"], "accuracy de test (%)",
-                            other_params=others)
+        if heterogeneous:      # agents différents : la médiane sur K mélangerait les architectures
+            keys = ["accuracy_consensus"] + [f"accuracy_agent{i + 1}" for i in range(len(agents))]
+            titles = [f"Consensus — {title}"] + [f"Agent {i + 1} : {a.split('_', 1)[1]}" for i, a in enumerate(agents)]
+        else:
+            keys = ["accuracy_consensus", "accuracy_agent_median"]
+            titles = [f"Consensus — {title}", "Agent médian (un agent seul)"]
+        fig = plot_vs_param(entries, reference, param, keys, titles, "accuracy de test (%)", other_params=others)
         out[f"accuracy_vs_{param}"] = _save(fig, out_dir, f"accuracy_vs_{param}", formats)
         plt.close(fig)
         fig = plot_vs_param(entries, reference, param, ["disagreement"], [f"Diversité des agents — {title}"],

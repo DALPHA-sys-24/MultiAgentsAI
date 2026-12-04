@@ -114,6 +114,28 @@ def parse_set(items: List[str]) -> Dict[str, Any]:
     return out
 
 
+def search_progress(folder: str) -> Optional[Tuple[int, int]]:
+    """
+    (essais terminés, budget n_workers x n_trials) d'une recherche d'hyperparamètres, lus dans
+    best.json et config.json ; None s'il n'y a pas d'étude dans le dossier.
+    """
+    import json
+    if not os.path.exists(os.path.join(folder, "study.journal")):
+        return None
+    try:
+        with open(os.path.join(folder, "config.json")) as f:
+            cfg = json.load(f)
+        budget = int(cfg["n_workers"]) * int(cfg["n_trials"])
+    except (OSError, KeyError, ValueError):
+        return None
+    try:
+        with open(os.path.join(folder, "best.json")) as f:
+            states = json.load(f).get("states", {})
+    except (OSError, ValueError):
+        states = {}
+    return int(states.get("COMPLETE", 0)) + int(states.get("PRUNED", 0)), budget
+
+
 class Campaign:
     def __init__(self, name_or_path: str, overrides: Optional[Dict[str, Any]] = None):
         path = resolve_config_path(name_or_path, base_dir=CAMPAIGN_DIR)
@@ -142,6 +164,9 @@ class Campaign:
     # --- configs -------------------------------------------------------------
     def _tuned_file(self, dataset: str, arch: str, out_dir: str) -> Tuple[Dict[str, Any], Optional[str]]:
         folder = os.path.join(out_dir, "hyperparameter_search", dataset, arch)
+        progress = search_progress(folder)
+        if progress is not None and progress[0] < progress[1]:
+            return {}, None      # recherche en cours : pas de résultat provisoire
         for name in (TUNED_FILE, LEGACY_TUNED_FILE):
             path = os.path.join(folder, name)
             if os.path.exists(path):
@@ -272,11 +297,23 @@ class Campaign:
             archs = self.grid.get("arch") or [self.settings.get("arch", "resnet20")]
             out_dir = self.settings.get("out_dir", "results")
             for dataset in self.datasets:
+                with_search, without = set(), set()
                 for arch in archs:
                     arch = ARCH_SEP.join(agent_archs(arch))
                     _, tuned_path = self.tuned_values(dataset, arch, out_dir)
-                    lines.append(f"  paramètres {dataset} {arch} : "
-                                 + (tuned_path or "pas de recherche -> valeurs des configs"))
+                    (with_search if tuned_path else without).add(arch)
+                    status = []
+                    for a in dict.fromkeys(agent_archs(arch)):
+                        progress = search_progress(os.path.join(out_dir, "hyperparameter_search", dataset, a))
+                        if progress is not None and progress[0] < progress[1]:
+                            status.append(f"recherche en cours pour {a} ({progress[0]}/{progress[1]} essais)")
+                    lines.append(f"  paramètres {dataset} {arch} : " + (tuned_path or (
+                        "; ".join(status) or "pas de recherche") + " -> valeurs des configs"))
+                if with_search and without:
+                    lines.append(f"  ATTENTION {dataset} : recette mélangée dans la campagne, paramètres de la "
+                                 f"recherche pour {', '.join(sorted(with_search))}, valeurs des configs pour "
+                                 f"{', '.join(sorted(without))} : les architectures ne sont pas comparables "
+                                 "entre elles (terminer les recherches ou mettre use_tuned_params: false).")
         lines.append(f"TASKS {len(tasks)}")
         lines.append(f"Cluster : sbatch --array=0-{len(tasks) - 1} slurm/campaign.sh {self.name}")
         return "\n".join(lines)

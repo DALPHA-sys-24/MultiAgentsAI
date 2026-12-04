@@ -22,7 +22,7 @@ Chaque agent k a sa cross-entropy L_k = CE(y, y^k) et un terme d'interaction I_k
 | `local_interaction` / `local_interaction_additive` | multiplicative / additive | CE(y^cons, y^k) (sans L_glob) |
 | `local_interaction_kl` / `local_interaction_kl_additive` | multiplicative / additive | KL(y^cons ‖ y^k) (sans L_glob) |
 | `dml` | additive | moyenne des KL(y^j ‖ y^k), j ≠ k (Zhang et al., 2018) |
-| `independent` | additive | 0 : utilisée automatiquement pour α = 0 (cross-entropy seule, vote majoritaire) |
+| `independent` | additive | 0 : utilisée automatiquement pour α = 0 (cross-entropy seule, consensus simplicial) |
 
 y^cons = Σ_k w_k y^k avec w = softmax(−H/τ) (stratégie `simplicial`). Autres interactions (`loss_type`) : `leave_one_out`,
 `majority_loo`, `majority_hard`, `vote_random` ; autres consensus (`strategy`) : `majority`, `vote`, `k_fold`.
@@ -228,6 +228,8 @@ Pour la campagne de test : `RESULTS_ROOT = "../results_quick_test"`, `CAMPAIGN =
 - **Reproductibilité.** `config.json` contient une section `environment` : commit Git, branche, modifications non commitées (`git_dirty`), versions de Python / TF / Keras, machine, numéro de job SLURM, commande lancée.
 - **Évaluation reproductible** : la stratégie `vote` tire l'agent avec un générateur remis à zéro à chaque `evaluate` / `predict`, donc la même accuracy à chaque évaluation.
 - **Historique par époque** en CSV (`tasks/<tâche>/history.csv`), journaux dans `logs/`, arrêt immédiat si la loss devient NaN (`TerminateOnNaN`).
+- **Runs ratés.** Un run dont la loss ou un poids devient NaN/inf est **divergé** (`status: diverged`, époque dans `diverged_epoch`, rien n'est évalué sur le test). Un run dont chaque agent prédit presque toujours la même classe (≥ 90 % du test) avec une accuracy au niveau du hasard (≤ 1,5 / nombre de classes) est **effondré** (`status: collapsed`). Les deux sont rangés dans `failed_runs` de `results.json`, exclus des médianes et comptés (`n_diverged`, `n_collapsed` dans le résumé et dans `summary.csv`) ; `n_seeds` compte les runs sains. Ils comptent comme terminés : ils ne sont pas relancés (même graine, même résultat). Dans la recherche d'hyperparamètres, un essai divergé est écarté (`PRUNED`).
+- **Clipping du gradient** (`grad_clip_norm`, défaut `null`) : borne la norme globale du gradient de chaque agent (`global_clipnorm` de Keras), comme dans les recettes récentes (ViT, LLM, où la valeur 1.0 est courante). Utile avec la forme multiplicative à grand α, dont le gradient vaut `(2 L_k + α I_k)` fois celui de la CE : `grad_clip_norm: 5` limite les pas énormes du début sans toucher aux pas normaux. Laisser `null` pour reproduire DML.
 
 ## Configuration
 
@@ -489,7 +491,7 @@ python -m experiments.collaboration --alphas 0 1 10 --epochs 50
 python -m experiments.collaboration --cpu --train-subset 2000 --epochs 2 --warmup-epochs 1 --alphas 1 --n-runs 1
 ```
 
-- **Agents** : `num_agents` agents `arch` entraînés ensemble avec `loss_type` pour chaque valeur de `alphas`, sur chaque graine. **alpha = 0** : agents **indépendants** : chaque agent est entraîné seul en **cross-entropy classique** (loss `independent`, forme additive), quels que soient `loss_type` et `loss_form`, et le consensus est un **vote majoritaire**. **alpha > 0** : `loss_type`, `loss_form` et `strategy` de la config (par défaut `global_interaction`, multiplicative, `simplicial`). Chaque run de `results.json` indique la loss, la forme et le consensus utilisés.
+- **Agents** : `num_agents` agents `arch` entraînés ensemble avec `loss_type` pour chaque valeur de `alphas`, sur chaque graine. **alpha = 0** : agents **indépendants** : chaque agent est entraîné seul en **cross-entropy classique** (loss `independent`, forme additive), quels que soient `loss_type` et `loss_form`, et le consensus est **simplicial** comme pour les autres méthodes (consensus comparables d'une méthode à l'autre). **alpha > 0** : `loss_type`, `loss_form` et `strategy` de la config (par défaut `global_interaction`, multiplicative, `simplicial`). Chaque run de `results.json` indique la loss, la forme et le consensus utilisés.
 - **Tâches** : `alpha<a>_seed<s>`, indépendantes.
 - **`results.json`** :
   - `method`, `agent_params` ;
@@ -562,8 +564,8 @@ Les autres réglages (jeu de données, `arch`, `epochs` par essai...) sont fixé
 
 **Résultats** dans `results/hyperparameter_search/<dataset>/<arch>/` :
 - `best.json` : meilleur essai, ses paramètres, importance de chaque hyperparamètre ;
-- `trials.csv` : tous les essais, avec leur état (terminé, arrêté tôt, échoué) ;
-- `tuned_params.yaml` : les meilleurs réglages d'entraînement (optimiseur, lr, weight decay, batch...), repris par les campagnes avec `use_tuned_params: true` ; K, epochs, la loss et alpha restent ceux de la campagne. Le grand modèle de ces campagnes est marqué `_tuned`. À la main : `python -m experiments.collaboration --config results/hyperparameter_search/cifar10/resnet20/tuned_params.yaml --num-agents 3`.
+- `trials.csv` : tous les essais, avec leur état (terminé, arrêté tôt ou divergé, échoué) ;
+- `tuned_params.yaml` : écrit **quand les n_workers × n_trials essais sont terminés** (pas de résultat provisoire pendant la recherche ; `--list` d'une campagne affiche « recherche en cours (x/y essais) » et garde les valeurs des configs). Les meilleurs réglages d'entraînement (optimiseur, lr, weight decay, batch...), repris par les campagnes avec `use_tuned_params: true` ; K, epochs, la loss et alpha restent ceux de la campagne. Le grand modèle de ces campagnes est marqué `_tuned`. À la main : `python -m experiments.collaboration --config results/hyperparameter_search/cifar10/resnet20/tuned_params.yaml --num-agents 3`.
 
 Relancer complète la recherche jusqu'à n_workers × n_trials essais terminés : une recherche finie n'est pas refaite (augmenter n_trials pour ajouter des essais).
 
@@ -584,6 +586,8 @@ sbatch --array=0-229 slurm/campaign.sh alpha_sweep        # la commande exacte e
 - **Modules** : `slurm/modules.sh` (TensorFlow 2.15, matplotlib, Optuna, PyYAML).
 - **Sorties SLURM** dans `slurm_logs/campaign_<job>_<tâche>.out / .err`.
 - **Relancer** la même commande ne refait que les tâches non terminées ; une tâche coupée reprend à sa dernière époque. Une seule tâche : `sbatch --array=7 slurm/campaign.sh alpha_sweep`.
+- **Durée** : 24 h par tâche (`#SBATCH --time` de `slurm/campaign.sh`). Pour les gros modèles (WRN-28-10 sur 200 époques), `sbatch --time=2-00:00:00 --array=... slurm/campaign.sh heterogeneous`, ou le 3e argument de `submit` (README). Une tâche coupée par la limite reprend à sa dernière époque à la relance.
+- **Recette mélangée** : avec `use_tuned_params: true`, `--list` prévient si certaines architectures de la campagne ont une recherche et d'autres non (elles ne sont alors pas entraînées avec la même recette).
 - **Données** : `--list` les télécharge depuis le nœud de connexion (les nœuds de calcul n'ont souvent pas Internet). Les tâches qui démarrent ensemble lisent le cache l'une après l'autre (verrou), sans se gêner.
 
 Campagnes fournies :
@@ -624,4 +628,6 @@ Ils vérifient : la CE quand K = 1 (et `L_k²` avec `single_agent_loss="form"`),
 - **Échelle des losses multiplicatives.** `L_k * (L_k + alpha * (L_loc + L_glob))` vaut environ 16 au départ sur 10 classes, puis tend vers 0 plus vite que la CE. Avec SGD à lr 0.1, le pas effectif est donc plus grand au début et plus petit à la fin que pour la référence. Un warmup (`warmup_epochs: 5`, 0 par défaut comme DML) limite le premier effet ; si les agents décrochent en fin d'entraînement, c'est la piste à regarder.
 - **Weight decay.** Le `train_step` n'ajoute pas les régularisations des couches (`self.losses`), d'où le weight decay porté par l'optimiseur. Il ne s'applique plus aux paramètres de BatchNorm ni aux biais (`wd_exclude_norm_bias: false` pour l'ancien comportement).
 - **`ConvergenceTracker`** : sans `reference_weights`, il doit garder les poids de chaque epoch jusqu'à la fin pour mesurer la distance aux poids finaux. Pour les gros modèles, utiliser `ConvergenceTracker(snapshot_dir="auto")` (sur disque) ou fournir `reference_weights`.
+- **Reprise et ordre des données.** Après une coupure, l'entraînement reprend à la bonne époque avec les poids, BatchNorm et moments de l'optimiseur, mais l'ordre de mélange des données recommence au début : la suite n'est pas identique au bit près à un run sans coupure (statistiquement équivalente).
+- **Padding de l'augmentation.** Le random crop complète l'image par des zéros (4 pixels), comme ResNet (He et al. 2016) et DML, et non par réflexion ; garder ce choix pour comparer à DML.
 - **Téléchargement des données.** Keras télécharge CIFAR-10 depuis cs.toronto.edu au premier appel. Sur un nœud de cluster sans internet, lancer `load_dataset` une fois sur le nœud de connexion (cache dans `~/.keras/datasets`).

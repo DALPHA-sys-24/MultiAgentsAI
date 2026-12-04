@@ -97,3 +97,33 @@ def test_finished_search_is_not_redone(tmp_path, tiny_data, monkeypatch):
         search.execute(cfg, run_dir, task_index=0, cpu=True, verbose=0)
     assert len(search.study(cfg, run_dir, 0).trials) == 2
     assert (tmp_path / "search" / "tuned_params.yaml").exists()
+
+
+def test_tuned_params_written_only_when_budget_reached(tmp_path, tiny_data, monkeypatch):
+    """Pendant la recherche, pas de tuned_params.yaml provisoire ; un essai divergé est écarté (PRUNED)."""
+    import optuna
+    from experiments import common
+    from experiments import hyperparameter_search as hs
+    monkeypatch.setattr(common, "load_dataset", lambda *a, **k: dict(tiny_data))
+    real = hs.run_single_reference
+    calls = []
+
+    def fake(data, **kw):
+        calls.append(1)
+        if len(calls) == 1:
+            return {"diverged": True, "diverged_epoch": 1, "history": {}}
+        return real(data, **kw)
+
+    monkeypatch.setattr(hs, "run_single_reference", fake)
+    cfg = load_config(HyperparamSearchConfig, overrides={
+        "arch": TINY["archs"], "epochs": 1, "batch_size": 16, "warmup_epochs": 0, "augment": False, "jit": False,
+        "pruner": "none", "n_workers": 2, "n_trials": 2,
+        "search_space": {"lr": {"type": "float", "low": 1e-3, "high": 1e-1, "log": True}}})
+    search = hs.HyperparameterSearch()
+    run_dir = str(tmp_path / "search")
+    search.execute(cfg, run_dir, task_index=0, cpu=True, verbose=0)   # 2 essais sur 4
+    assert not (tmp_path / "search" / "tuned_params.yaml").exists()
+    states = [t.state for t in search.study(cfg, run_dir, 0).trials]
+    assert states[0] == optuna.trial.TrialState.PRUNED
+    search.execute(cfg, run_dir, task_index=1, cpu=True, verbose=0)   # budget atteint
+    assert (tmp_path / "search" / "tuned_params.yaml").exists()

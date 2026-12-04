@@ -158,8 +158,10 @@ def local_interaction(ctx, outputs, log_p, raw_log_p, y):
 def local_interaction_kl(ctx, outputs, log_p, raw_log_p, y):
     """
     I_k = KL(y^cons || y^k) = CE(y^cons, y^k) - H(y^cons) : local_interaction avec le KL,
-    soit global_interaction_kl sans le terme L_glob. Le consensus n'est pas en stop_gradient :
-    -H(y^cons) pousse aussi le consensus à être confiant (sinon KL et CE auraient le même gradient).
+    soit global_interaction_kl sans le terme L_glob. Le consensus n'est pas en stop_gradient.
+    La CE contient +H(y^cons), dont le gradient pousse le consensus vers une faible entropie
+    (consensus confiant) ; le KL retire ce terme : il ne reste que l'accord agent / consensus
+    (KL = 0 quand y^k = y^cons). C'est la seule différence avec local_interaction.
     """
     cons, log_cons = _global_consensus(ctx, outputs, log_p, raw_log_p)
     entropy = -tf.reduce_sum(cons * log_cons, axis=-1)                # H(y^cons) (batch,)

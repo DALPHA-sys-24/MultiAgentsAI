@@ -19,6 +19,7 @@ def fake_data(monkeypatch, tiny_data):
     monkeypatch.setattr(common, "download_dataset", lambda *a, **k: None)
     import collaborative_learning.data as data
     monkeypatch.setattr(data, "download_dataset", lambda *a, **k: None)
+    monkeypatch.setattr(common, "COLLAPSE_SHARE", 1.01)   # étiquettes aléatoires : jamais « effondré »
 
 
 def read(path):
@@ -42,10 +43,11 @@ def test_tasks_then_merge(tmp_path, fake_data):
     Collaboration().main(args)                                   # alpha = 0 manquant, puis fusion
     res = read(os.path.join(run_dir, "results.json"))
     assert len(res["runs"]) == 2 and set(res["summary"]) == {"0", "1"} and res["agent_params"] > 0
-    assert res["summary"]["0"]["strategy"] == "majority"
+    assert res["summary"]["0"]["strategy"] == "simplicial"
+    assert (res["summary"]["1"]["n_diverged"], res["summary"]["1"]["n_collapsed"], res["failed_runs"]) == (0, 0, [])
     alpha0 = next(r for r in res["runs"] if r["alpha"] == 0)    # agents indépendants en CE classique
     alpha1 = next(r for r in res["runs"] if r["alpha"] == 1)
-    assert (alpha0["loss_type"], alpha0["loss_form"], alpha0["strategy"]) == ("independent", "additive", "majority")
+    assert (alpha0["loss_type"], alpha0["loss_form"], alpha0["strategy"]) == ("independent", "additive", "simplicial")
     assert (alpha1["loss_type"], alpha1["loss_form"]) == ("global_interaction", "multiplicative")
     assert sorted(os.listdir(os.path.join(run_dir, "test_probabilities"))) == ["alpha0_seed0.npy", "alpha1_seed0.npy"]
 
@@ -55,7 +57,7 @@ def test_reference_experiment(tmp_path, fake_data):
     Reference().main(ARGS + ["--n-runs", "2", "--run-dir", run_dir, "--task-index", "0"])
     Reference().main(ARGS + ["--n-runs", "2", "--run-dir", run_dir])
     res = read(os.path.join(run_dir, "results.json"))
-    assert [r["seed"] for r in res["runs"]] == [0, 1] and set(res["summary"]) == {"accuracy", "nll", "ece"}
+    assert [r["seed"] for r in res["runs"]] == [0, 1] and set(res["summary"]) == {"accuracy", "nll", "ece", "n_seeds", "n_diverged", "n_collapsed"}
     assert res["model_sizes"]["big_width"] > 1                  # 2x plus de paramètres qu'un agent
     assert sorted(os.listdir(os.path.join(run_dir, "test_probabilities"))) == ["seed0.npy", "seed1.npy"]
 
@@ -187,7 +189,8 @@ def test_heterogeneous_campaign_runs_and_reports_each_agent(tmp_path, fake_data)
     pytest.importorskip("matplotlib")
     figures = tmp_path / "results" / "essai" / "fashion_mnist" / "resnet20+mobilenetv2_2agents" / "figures"
     header = open(figures / "summary.csv").readline()
-    assert "agent1_resnet20_median" in header and "agent2_mobilenetv2_median" in header
+    assert "agent1_resnet20_median" in header and "agent2_mobilenetv2_median" in header and "n_diverged" in header
+    assert (figures / "accuracy_vs_alpha.png").exists()           # panneaux consensus, agent 1, agent 2
 
 
 def test_search_campaign_over_architectures(tmp_path):
@@ -234,3 +237,67 @@ def test_heterogeneous_campaign_has_dml_table_2_pairs():
     for pair in ["resnet32", "wide_resnet28_10+resnet32", "mobilenetv1+resnet32", "mobilenetv1",
                  "wide_resnet28_10+mobilenetv1", "wide_resnet28_10"]:
         assert f"{pair}_2agents" in folders
+
+
+def test_diverged_and_collapsed_runs_are_excluded_and_counted(tmp_path, fake_data, monkeypatch):
+    """Un run NaN est marqué diverged (pas de test), un run dégénéré collapsed ; exclus des médianes."""
+    import numpy as np
+    import experiments.collaboration as collab
+    real = collab.run_multi_experiment
+
+    def fake(data, **kw):
+        if kw["seed"] == 1:
+            return {"diverged": True, "diverged_epoch": 1, "archs": ["resnet20"] * 2, "num_agents": 2,
+                    "history": {"loss": [float("nan")]}}
+        res = real(data, **kw)
+        if kw["seed"] == 0:      # étiquettes aléatoires : on impose un run sain (prédictions parfaites)
+            res["test_probabilities"] = np.eye(10)[data["y_test"]][:, None, :].repeat(2, axis=1)
+            res["accuracy_agents"] = [1.0, 1.0]
+        if kw["seed"] == 2:      # agents qui prédisent tous la classe 0
+            res["test_probabilities"] = np.zeros_like(res["test_probabilities"])
+            res["test_probabilities"][..., 0] = 1.0
+            res["accuracy_agents"] = [0.1, 0.1]
+        return res
+
+    monkeypatch.setattr(collab, "run_multi_experiment", fake)
+    monkeypatch.setattr(common, "COLLAPSE_SHARE", 0.9)
+    run_dir = str(tmp_path / "failed")
+    Collaboration().main(ARGS + ["--n-runs", "3", "--alphas", "1", "--run-dir", run_dir])
+    res = read(os.path.join(run_dir, "results.json"))
+    statuses = {r["seed"]: r["status"] for r in res["runs"] + res["failed_runs"]}
+    assert statuses[1] == "diverged" and statuses[2] == "collapsed"
+    assert [r["seed"] for r in res["runs"]] == [0]
+    s = res["summary"]["1"]
+    assert (s["n_seeds"], s["n_diverged"], s["n_collapsed"]) == (1, 1, 1)
+    assert len(s["accuracy_consensus"]["values"]) == 1
+    assert os.path.exists(os.path.join(run_dir, "tasks", "alpha1_seed1", "result.json"))   # pas relancé
+    assert not os.path.exists(os.path.join(run_dir, "test_probabilities", "alpha1_seed1.npy"))
+
+
+def test_run_status_detects_degenerate_predictor():
+    import numpy as np
+    probs = np.zeros((100, 2, 10))
+    probs[..., 3] = 1.0
+    assert common.run_status(probs, [0.1, 0.1], 10) == "collapsed"
+    assert common.run_status(probs, [0.1, 0.5], 10) == "ok"            # un agent apprend : run sain
+    probs[:50, 1, 3], probs[:50, 1, 4] = 0.0, 1.0
+    assert common.run_status(probs, [0.1, 0.1], 10) == "ok"            # prédictions variées
+
+
+def test_tuned_params_ignored_while_search_runs(tmp_path):
+    from experiments.campaign import Campaign
+    folder = tmp_path / "results" / "hyperparameter_search" / "fashion_mnist" / "resnet20"
+    folder.mkdir(parents=True)
+    (folder / "tuned_params.yaml").write_text("lr: 0.004\noptimizer: adamw\n")
+    (folder / "study.journal").write_text("")
+    (folder / "config.json").write_text(json.dumps({"n_workers": 2, "n_trials": 5}))
+    (folder / "best.json").write_text(json.dumps({"states": {"COMPLETE": 3, "PRUNED": 2, "RUNNING": 2}}))
+    path = write_campaign(tmp_path, {"arch": ["resnet20", "resnet32"], "alpha": [1]})
+    open(path, "a").write("use_tuned_params: true\n")
+    camp = Campaign(path)
+    assert all(r.cfg.lr == 0.1 for r in camp.runs())                  # résultat provisoire : pas utilisé
+    assert "recherche en cours pour resnet20 (5/10 essais)" in camp.describe()
+    (folder / "best.json").write_text(json.dumps({"states": {"COMPLETE": 8, "PRUNED": 2}}))
+    camp = Campaign(path)
+    assert {r.cfg.arch: r.cfg.lr for r in camp.runs() if r.experiment == "collaboration"}["resnet20"] == 0.004
+    assert "ATTENTION fashion_mnist : recette mélangée" in camp.describe()

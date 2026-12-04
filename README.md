@@ -44,9 +44,9 @@ squeue -u $USER                                            # suivi ; sorties dan
 
 ```bash
 source slurm/modules.sh
-submit() {   # submit <campagne> [dépendance]
+submit() {   # submit <campagne> [dépendance] [durée max d'une tâche, défaut 1-00:00:00]
   N=$(python -m experiments.campaign "$1" --list | awk '/^TASKS/{print $2}')
-  sbatch --parsable ${2:+--dependency=$2} --array=0-$((N-1)) slurm/campaign.sh "$1"
+  sbatch --parsable ${2:+--dependency=$2} ${3:+--time=$3} --array=0-$((N-1)) slurm/campaign.sh "$1"
 }
 S=$(submit hyperparameter_search)          # 1. meilleurs lr / optimiseur de chaque dataset et architecture
 A=$(submit alpha_sweep afterok:$S)         # 2. effet de α
@@ -54,8 +54,10 @@ L=$(submit lr_sweep afterany:$A)           # 3. effet du lr
 # 4. regarder alpha_sweep, mettre le meilleur α dans tau_sweep, k_sweep, heterogeneous, puis :
 T=$(submit tau_sweep)
 K=$(submit k_sweep afterany:$T)
-H=$(submit heterogeneous)
+H=$(submit heterogeneous "" 2-00:00:00)   # WRN-28-10 sur 200 époques : 48 h par tâche
 ```
+
+Une tâche coupée par la limite de temps reprend à sa dernière époque si on relance la même commande.
 
 Les campagnes qui partagent un grand modèle (même dataset, arch et K) sont lancées l'une après l'autre (`afterany`) et doivent avoir les mêmes `epochs`. Pour analyser en local : `rsync -av cluster:MultiAgentsAI/results/ results/`.
 

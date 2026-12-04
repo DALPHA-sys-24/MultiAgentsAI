@@ -114,3 +114,18 @@ def test_step_schedule_trains(tiny_data):
     out = run_multi_experiment(tiny_data, num_agents=2, epochs=2, batch_size=32, lr_schedule="step",
                                warmup_epochs=0, evaluate_test=False, **TINY)
     assert out is not None
+
+
+def test_grad_clip_norm_sets_global_clipnorm():
+    from collaborative_learning.training.optimizers import build_agent_optimizers
+    opts = build_agent_optimizers("sgd", 2, grad_clip_norm=5.0)
+    assert all(o.global_clipnorm == 5.0 for o in opts)
+    assert build_agent_optimizers("sgd", 1)[0].global_clipnorm is None
+
+
+def test_nan_run_is_reported_as_diverged(tiny_data):
+    """lr énorme : la loss devient NaN/inf, le run est arrêté et marqué divergé, sans évaluation du test."""
+    from collaborative_learning.training.runner import run_multi_experiment
+    res = run_multi_experiment(tiny_data, **TINY, num_agents=2, epochs=3, batch_size=16, lr=1e12,
+                               augment=False, jit_compile=False, seed=0, confidence_weights=False)
+    assert res["diverged"] and res["diverged_epoch"] >= 1 and "accuracy_consensus" not in res

@@ -3,7 +3,7 @@ Recherche des meilleurs hyperparamètres d'UN modèle (une architecture) sur un 
 
 Chaque essai tire des hyperparamètres dans `search_space` (lr, weight decay, optimiseur...),
 entraîne un seul modèle `arch` et mesure son accuracy de validation à chaque époque. Les essais
-mauvais sont arrêtés tôt (pruning) ; le test n'est jamais utilisé. Pas d'agents ni d'alpha ici.
+mauvais sont arrêtés tôt (pruning), les essais divergés (NaN) sont écartés ; le test n'est jamais utilisé. Pas d'agents ni d'alpha ici.
 
 Avec les meilleurs paramètres, le script écrit tuned_params.yaml (optimiseur, lr, weight decay,
 batch...), repris automatiquement par les campagnes qui ont « use_tuned_params: true »
@@ -25,7 +25,8 @@ Sorties : results/hyperparameter_search/<dataset>/<arch>[_<tag>]/
     study.journal            l'étude Optuna (partagée par les workers)
     trials.csv               un essai par ligne : valeur, état (COMPLETE / PRUNED / FAIL), paramètres
     best.json                meilleur essai, ses paramètres, importance de chaque hyperparamètre
-    tuned_params.yaml        meilleurs paramètres d'entraînement (repris par les campagnes)
+    tuned_params.yaml        meilleurs paramètres d'entraînement (repris par les campagnes), écrit
+                             seulement quand les n_workers x n_trials essais sont terminés
     trials/                  historique par époque (.csv) de chaque essai
     logs/                    journaux (sorties SLURM dans slurm_logs/ à la racine)
 """
@@ -62,7 +63,7 @@ def make_objective(data: dict, cfg: HyperparamSearchConfig, trials_dir: str, ver
         log.info("[essai %d] %s", trial.number, json.dumps(params))
         pruning = OptunaPruningCallback(trial, cfg.metric, cfg.direction)
         try:
-            run_single_reference(
+            res = run_single_reference(
                 data, arch=tc.arch, seed=0, single_agent_loss="ce" if tc.loss == "ce" else "form",
                 optimizer=tc.optimizer, lr=tc.lr, optimizer_kwargs=tc.optimizer_kwargs,
                 callbacks=[pruning], evaluate_test=False,
@@ -72,6 +73,10 @@ def make_objective(data: dict, cfg: HyperparamSearchConfig, trials_dir: str, ver
         finally:
             cleanup()
         trial.set_user_attr("best_epoch", pruning.best_epoch)
+        if res["diverged"]:      # loss NaN/inf : essai écarté (PRUNED), comme un mauvais essai
+            trial.set_user_attr("diverged_epoch", res["diverged_epoch"])
+            log.info("[essai %d] divergé (NaN/inf) à l'époque %d : écarté", trial.number, res["diverged_epoch"])
+            raise optuna.TrialPruned()
         if pruning.pruned_at is not None:
             trial.set_user_attr("pruned_at_epoch", pruning.pruned_at)
             log.info("[essai %d] arrêté à l'époque %d (%s = %s)", trial.number, pruning.pruned_at,
@@ -158,7 +163,17 @@ class HyperparameterSearch(Experiment):
         log.info("\n".join(lines))
         if "best_params" not in summary:
             return
+        budget = cfg.n_workers * cfg.n_trials
+        n_finished = sum(t.state in (optuna.trial.TrialState.COMPLETE, optuna.trial.TrialState.PRUNED)
+                         for t in study.trials)
         path = os.path.join(run_dir, TUNED_FILE)
+        if n_finished < budget:
+            # tuned_params.yaml n'est écrit qu'à la fin : une campagne lancée pendant la recherche
+            # n'utilise pas un résultat provisoire (elle garde les défauts, voir campaign --list)
+            log.info("Recherche en cours : %d / %d essais terminés, %s sera écrit à la fin (meilleur "
+                     "provisoire : essai #%d, %s = %.4f).", n_finished, budget, TUNED_FILE,
+                     summary["best_trial"], cfg.metric, summary["best_value"])
+            return
         write_yaml(path, tuned_params(cfg, summary["best_params"]),
                    header=f"Meilleurs paramètres d'un {cfg.arch} seul sur {cfg.dataset} (essai #{summary['best_trial']}, "
                           f"{cfg.metric} = {summary['best_value']:.4f}).\n"

@@ -52,15 +52,27 @@ SWEEP_METRICS = {
 }
 
 
+def failure_counts(runs: List[dict]) -> Dict[str, int]:
+    """Nombre de runs divergés (NaN/inf) et effondrés (agents au niveau du hasard)."""
+    return {"n_diverged": sum(r.get("status") == "diverged" for r in runs),
+            "n_collapsed": sum(r.get("status") == "collapsed" for r in runs)}
+
+
 def summary_by_alpha(runs: List[dict]) -> Dict[str, dict]:
-    """Médiane et quantiles 5 % / 95 % sur les graines, pour chaque alpha."""
+    """
+    Médiane et quantiles 5 % / 95 % sur les graines, pour chaque alpha. Les runs ratés
+    (status diverged / collapsed) sont exclus des médianes et comptés (n_diverged, n_collapsed) ;
+    n_seeds = nombre de runs sains.
+    """
     out = {}
     for alpha in sorted({r["alpha"] for r in runs}):
-        rs = [r for r in runs if r["alpha"] == alpha]
+        group = [r for r in runs if r["alpha"] == alpha]
+        rs = [r for r in group if r.get("status", "ok") == "ok"]
         out[f"{alpha:g}"] = {
             "alpha": alpha,
-            "strategy": rs[0]["strategy"],
+            "strategy": group[0]["strategy"],
             "n_seeds": len(rs),
+            **failure_counts(group),
             **{key: summarize([r[key] for r in rs]) for key in SWEEP_METRICS.values()},
             "nll_agent_median": summarize([float(np.median(r["nll_agents"])) for r in rs]),
             "ece_agent_median": summarize([float(np.median(r["ece_agents"])) for r in rs]),
@@ -78,6 +90,8 @@ def print_sweep_table(summary: dict, num_agents: int, arch: str, loss_type: str)
     ]
     for s in summary.values():
         label = f"{s['alpha']:g} ({s['strategy'][:4]})"
-        lines.append(f"{label:18s}" + "".join(f"{fmt_summary(s[key]):>25s}" for key in SWEEP_METRICS.values()))
+        failed = s.get("n_diverged", 0) + s.get("n_collapsed", 0)
+        lines.append(f"{label:18s}" + "".join(f"{fmt_summary(s[key]):>25s}" for key in SWEEP_METRICS.values())
+                     + (f"   ({s.get('n_diverged', 0)} divergé(s), {s.get('n_collapsed', 0)} effondré(s))" if failed else ""))
     lines.append("=" * width)
     log.info("\n" + "\n".join(lines))

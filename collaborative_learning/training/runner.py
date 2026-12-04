@@ -84,6 +84,19 @@ def match_width(arch: str, target_params: int, input_shape, num_classes: int,
 # EXPÉRIENCES UNITAIRES
 # =============================================================================
 
+def find_divergence(model, history: Dict[str, List[float]]) -> Optional[int]:
+    """Première époque (1..E) dont la loss n'est pas finie, ou dernière époque si un poids
+    l'est devenu ; None si le run est sain."""
+    for key in ("loss",):
+        for e, v in enumerate(history.get(key, [])):
+            if not np.isfinite(v):
+                return e + 1
+    for w in model.get_weights():
+        if not np.all(np.isfinite(w)):
+            return max(1, len(history.get("loss", [])))
+    return None
+
+
 def run_multi_experiment(
     data: Dict[str, Any],
     *,
@@ -97,15 +110,16 @@ def run_multi_experiment(
     form: str = "multiplicative",
     single_agent_loss: str = "ce",
     epochs: int = 200,
-    batch_size: int = 128,
+    batch_size: int = 64,
     optimizer: Union[str, List[str]] = "sgd",
     lr: Union[float, List[float]] = 0.1,
     weight_decay: Union[float, List[float]] = 5e-4,
     wd_exclude: Optional[Sequence[str]] = DEFAULT_WD_EXCLUDE,
-    warmup_epochs: int = 5,
-    lr_schedule: str = "cosine",
+    warmup_epochs: int = 0,
+    lr_schedule: str = "step",
     lr_decay_at: Sequence[float] = (0.3, 0.6, 0.9),
     lr_decay_factor: float = 0.1,
+    grad_clip_norm: Optional[float] = None,
     optimizer_kwargs: Union[Dict[str, Any], List[Dict[str, Any]], None] = None,
     augment: bool = True,
     augment_flip: bool = True,
@@ -153,6 +167,12 @@ def run_multi_experiment(
             détail par classe dans confidence_file (.npz).
         evaluate_test: False = ne touche pas au test (recherche d'hyperparamètres) ; renvoie
             alors seulement l'historique et les infos de validation.
+        grad_clip_norm: borne de la norme globale du gradient de chaque agent (global_clipnorm
+            de Keras, comme dans les recettes modernes type ViT/LLM). None = pas de clipping.
+
+    Divergence : si la loss ou un poids devient NaN/inf, l'entraînement s'arrête
+    (TerminateOnNaN) et le résultat ne contient que {'diverged': True, 'diverged_epoch',
+    'archs', 'num_agents', 'history'} : rien n'est évalué sur le test.
         Les autres arguments sont ceux de MultiAgentModel.compile.
 
     Returns:
@@ -192,6 +212,7 @@ def run_multi_experiment(
             steps_per_epoch=steps_per_epoch, warmup_epochs=warmup_epochs,
             optimizer_kwargs=optimizer_kwargs, wd_exclude=wd_exclude,
             lr_schedule=lr_schedule, lr_decay_at=lr_decay_at, lr_decay_factor=lr_decay_factor,
+            grad_clip_norm=grad_clip_norm,
         ),
         loss_type=loss_type,
         strategy=strategy,
@@ -233,6 +254,13 @@ def run_multi_experiment(
         history = ckpt.history  # historique complet, y compris les époques d'avant une reprise
         ckpt.save_final(model)
 
+    history = {k: [float(v) for v in vals] for k, vals in history.items()}
+    diverged_epoch = find_divergence(model, history)
+    if diverged_epoch is not None:
+        log.warning("Run divergé (NaN/inf) à l'époque %d : pas d'évaluation sur le test.", diverged_epoch)
+        return {"diverged": True, "diverged_epoch": diverged_epoch, "archs": model.archs,
+                "num_agents": num_agents, "history": history}
+
     evaluated_on = "final"
     if eval_on == "best":
         if ckpt is not None and ckpt.load_best(model):
@@ -244,7 +272,8 @@ def run_multi_experiment(
         return {
             "archs": model.archs,
             "num_agents": num_agents,
-            "history": {k: [float(v) for v in vals] for k, vals in history.items()},
+            "diverged": False,
+            "history": history,
             "best_epoch": ckpt.best_epoch if ckpt is not None else None,
             "best_val_accuracy": ckpt.best if ckpt is not None else None,
         }
@@ -252,6 +281,7 @@ def run_multi_experiment(
     ev = evaluate_detailed(model, data["x_test"], data["y_test"])
     agent_accs = [a["accuracy"] for a in ev["agents"]]
     result = {
+        "diverged": False,
         "archs": model.archs,
         "num_agents": num_agents,
         "accuracy_consensus": ev["consensus"]["accuracy"],
@@ -262,7 +292,7 @@ def run_multi_experiment(
         "ece_agents": [a["ece"] for a in ev["agents"]],
         "nll_consensus": ev["consensus"].get("nll"),
         "ece_consensus": ev["consensus"].get("ece"),
-        "history": {k: [float(v) for v in vals] for k, vals in history.items()},
+        "history": history,
         "evaluated_on": evaluated_on,
         "best_epoch": ckpt.best_epoch if ckpt is not None else None,
         "best_val_accuracy": ckpt.best if ckpt is not None else None,
@@ -280,9 +310,10 @@ def run_single_reference(data: Dict[str, Any], *, arch: str, **kwargs) -> Dict[s
     """
     kwargs.pop("num_agents", None)
     res = run_multi_experiment(data, archs=[arch], **kwargs)
-    if not kwargs.get("evaluate_test", True):
-        return res
+    if res["diverged"] or not kwargs.get("evaluate_test", True):
+        return {"arch": arch, **res}
     return {
+        "diverged": False,
         "arch": arch,
         "accuracy_reference": res["accuracy_agents"][0],
         "nll_reference": res["nll_agents"][0],
@@ -341,11 +372,14 @@ def benchmark_architectures(
         for run in range(n_runs):
             pbar.set_description(f"ref {arch} run={run+1}")
             res = run_single_reference(data, arch=arch, seed=run, **train_kwargs)
+            pbar.update(1)
+            cleanup()
+            if res["diverged"]:
+                log.warning("référence %s run=%d divergée : exclue", arch, run)
+                continue
             ref_probs.setdefault(arch, []).append(res.pop("test_probabilities"))
             res.pop("history")
             ref_records.append({"run": run, **res})
-            pbar.update(1)
-            cleanup()
 
     multi_records = []
     for archs in configs:
@@ -353,11 +387,14 @@ def benchmark_architectures(
         for run in range(n_runs):
             pbar.set_description(f"multi {name} run={run+1}")
             res = run_multi_experiment(data, archs=archs, seed=run, **train_kwargs)
+            pbar.update(1)
+            cleanup()
+            if res["diverged"]:
+                log.warning("multi %s run=%d divergé : exclu", name, run)
+                continue
             res.pop("test_probabilities")
             res.pop("history")
             multi_records.append({"config": name, "run": run, **res})
-            pbar.update(1)
-            cleanup()
     pbar.close()
 
     df_ref = pd.DataFrame(ref_records)

@@ -10,7 +10,8 @@ optimizer: sgd              # sgd = momentum de Nesterov 0.9
 lr: 0.1
 weight_decay: 0.0005
 wd_exclude_norm_bias: true  # pas de weight decay sur BatchNorm et biais
-optimizer_kwargs: null      # ex. {global_clipnorm: 1.0}
+optimizer_kwargs: null      # arguments en plus de l'optimiseur Keras, ex. {nesterov: false}
+grad_clip_norm: null        # borne de la norme globale du gradient par agent (ex. 5) ; null = DML
 warmup_epochs: 0            # DML : pas de warmup
 lr_schedule: step           # step : paliers (DML) ; cosine : décroissance cosinus jusqu'à 0
 lr_decay_at: [0.3, 0.6, 0.9]  # step : paliers en fraction des époques (x 200 = 60, 120, 180 ; x 50 = 15, 30, 45)

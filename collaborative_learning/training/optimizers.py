@@ -124,8 +124,8 @@ class WarmupStepDecay(tf.keras.optimizers.schedules.LearningRateSchedule):
         return {"lr": self.lr, "boundaries": self.boundaries, "factor": self.factor, "warmup_steps": self.warmup_steps}
 
 
-def make_lr_schedule(lr: float, epochs: int, steps_per_epoch: int, warmup_epochs: int = 5,
-                     schedule: str = "cosine", decay_at: Sequence[float] = (0.3, 0.6, 0.9),
+def make_lr_schedule(lr: float, epochs: int, steps_per_epoch: int, warmup_epochs: int = 0,
+                     schedule: str = "step", decay_at: Sequence[float] = (0.3, 0.6, 0.9),
                      decay_factor: float = 0.1):
     """
     schedule="cosine" : warmup linéaire puis décroissance cosinus jusqu'à 0.
@@ -164,12 +164,13 @@ def build_agent_optimizers(
     weight_decay: Union[float, Sequence[float]] = 5e-4,
     epochs: int = 200,
     steps_per_epoch: int = 390,
-    warmup_epochs: int = 5,
+    warmup_epochs: int = 0,
     optimizer_kwargs: Union[Dict[str, Any], Sequence[Dict[str, Any]], None] = None,
     wd_exclude: Optional[Sequence[str]] = DEFAULT_WD_EXCLUDE,
-    lr_schedule: str = "cosine",
+    lr_schedule: str = "step",
     lr_decay_at: Sequence[float] = (0.3, 0.6, 0.9),
     lr_decay_factor: float = 0.1,
+    grad_clip_norm: Optional[float] = None,
 ) -> List[tf.keras.optimizers.Optimizer]:
     """
     Un optimiseur neuf par agent, chacun avec son propre schedule (warmup + cosinus ou paliers, voir make_lr_schedule).
@@ -179,11 +180,15 @@ def build_agent_optimizers(
     car le train_step du MultiAgentModel n'ajoute pas les régularisations des couches.
     wd_exclude : motifs de noms de variables sans weight decay (défaut : BatchNorm et biais) ;
     None ou () = weight decay sur toutes les variables (ancien comportement).
+    grad_clip_norm : borne de la norme globale du gradient de chaque agent (global_clipnorm
+    de Keras) ; None = pas de clipping.
     """
     names = _per_agent(optimizer, num_agents, "optimizer")
     lrs = _per_agent(lr, num_agents, "lr")
     wds = _per_agent(weight_decay, num_agents, "weight_decay")
     extras = _per_agent(optimizer_kwargs or {}, num_agents, "optimizer_kwargs")
+    if grad_clip_norm is not None:
+        extras = [{"global_clipnorm": float(grad_clip_norm), **extra} for extra in extras]
     opts = [
         choix_optimiseur(name, learning_rate=make_lr_schedule(lr_k, epochs, steps_per_epoch, warmup_epochs,
                                                                 lr_schedule, lr_decay_at, lr_decay_factor),

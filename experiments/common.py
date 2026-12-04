@@ -56,6 +56,28 @@ CONFIDENCE_FILE = "confidence_weights.npz"   # poids de confiance d'une tâche
 LEGACY_EXPERIMENT_NAMES = {"best_hyperparams": "hyperparameter_search"}
 
 
+# Un run est « effondré » si chacun de ses agents est un prédicteur dégénéré : il prédit presque
+# toujours la même classe (>= COLLAPSE_SHARE des exemples de test) et son accuracy reste au niveau
+# du hasard (<= COLLAPSE_FACTOR / nombre de classes). Loss finie, mais rien appris.
+COLLAPSE_FACTOR = 1.5
+COLLAPSE_SHARE = 0.9
+
+
+def run_status(probabilities, accuracies, num_classes: int) -> str:
+    """
+    "ok" ou "collapsed". probabilities : (N, K, C) ou (N, C) ; accuracies : une par agent.
+    """
+    import numpy as np
+    probs = np.asarray(probabilities)
+    probs = probs[:, None, :] if probs.ndim == 2 else probs
+    for k, acc in enumerate(accuracies):
+        preds = probs[:, k, :].argmax(-1)
+        share = np.bincount(preds, minlength=num_classes).max() / max(1, len(preds))
+        if acc > COLLAPSE_FACTOR / num_classes or share < COLLAPSE_SHARE:
+            return "ok"
+    return "collapsed"
+
+
 def copy_atomic(src: str, dst: str) -> None:
     """Copie src vers dst ; plusieurs tâches peuvent copier le même fichier en même temps."""
     if not os.path.exists(src):
