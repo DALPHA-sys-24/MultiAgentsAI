@@ -56,6 +56,7 @@ def test_additive_form_alpha0_is_ce():
 
 
 @pytest.mark.parametrize("loss_type", ["leave_one_out", "global_interaction", "global_interaction_kl", "local_interaction",
+                                       "local_interaction_kl",
                                        "majority_hard"])
 def test_gradient_matches_finite_difference(loss_type):
     """Gradient TensorFlow vs différence finie, par rapport aux logits."""
@@ -178,3 +179,25 @@ def test_local_interaction_is_global_without_l_glob():
     cons = np.einsum("bk,bkc->bc", w, p.numpy())
     l_glob = -np.log(cons[np.arange(8), y.numpy()])
     np.testing.assert_allclose(i_loc, i_glob - l_glob[:, None], rtol=1e-5, atol=1e-5)
+
+
+def test_local_interaction_kl_is_kl_to_consensus():
+    """local_interaction_kl = KL(y^cons || y^k) = global_interaction_kl sans L_glob, et >= 0."""
+    rng = np.random.default_rng(5)
+    lo = tf.nn.log_softmax(tf.constant(rng.normal(size=(8, 3, 10)).astype("float32")), axis=-1)
+    p = tf.exp(lo)
+    y = tf.constant(rng.integers(0, 10, 8), tf.int32)
+    ctx = loss_lib.LossContext(num_agents=3, num_classes=10, temperature=0.7)
+    log_p = loss_lib.bounded_log_probs(p, lo)
+    i_loc_kl = loss_lib.get_loss("local_interaction_kl")(ctx, p, log_p, lo, y).numpy()
+    i_glob_kl = loss_lib.get_loss("global_interaction_kl")(ctx, p, log_p, lo, y).numpy()
+    w = loss_lib.confidence_weights(p, 0.7, lo).numpy()
+    cons = np.einsum("bk,bkc->bc", w, p.numpy())
+    kl = np.array([[_kl(cons[b], p.numpy()[b, k]) for k in range(3)] for b in range(8)])
+    np.testing.assert_allclose(i_loc_kl, kl, rtol=1e-4, atol=1e-5)
+    l_glob = -np.log(cons[np.arange(8), y.numpy()])
+    np.testing.assert_allclose(i_loc_kl, i_glob_kl - l_glob[:, None], rtol=1e-5, atol=1e-5)
+    for form in ("multiplicative", "additive"):
+        model, x, yy = make_model(k=3, loss_type="local_interaction_kl", alpha=10.0, form=form, jit_compile=False)
+        hist = model.fit(x, yy, epochs=2, batch_size=8, verbose=0).history
+        assert all(np.isfinite(v) for v in hist["loss"])

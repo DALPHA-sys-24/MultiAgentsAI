@@ -35,13 +35,18 @@ logging.getLogger("fontTools").setLevel(logging.WARNING)   # sinon le sous-ensem
 Q_LO, Q_HI = 0.05, 0.95
 # Une couleur par méthode, la même dans toutes les figures et les notebooks ; grand modèle en gris foncé.
 # Chaque méthode a aussi sa gamme (clair -> foncé) quand elle a plusieurs courbes (plusieurs alpha, lr...).
-# Variantes de l'interaction globale : bleu / vert / turquoise / rose ; DML orange ; indépendants violet.
+# Variantes de l'interaction globale : bleu / vert / turquoise / rose ; DML orange ; indépendants violet ;
+# interaction locale : or / brun / rouge / indigo.
 METHOD_COLORS = {"global_interaction": "#2a78d6", "dml": "#eb6834", "independent": "#9b59b6",
                  "global_interaction_additive": "#1baf7a", "global_interaction_kl": "#0e9aa7",
-                 "global_interaction_kl_additive": "#d6457a"}
+                 "global_interaction_kl_additive": "#d6457a",
+                 "local_interaction": "#c9a227", "local_interaction_additive": "#8c564b",
+                 "local_interaction_kl": "#c0392b", "local_interaction_kl_additive": "#4b5bb5"}
 METHOD_CMAPS = {"global_interaction": "Blues", "dml": "Oranges", "independent": "Purples",
                 "global_interaction_additive": "Greens", "global_interaction_kl": "GnBu",
-                "global_interaction_kl_additive": "RdPu"}
+                "global_interaction_kl_additive": "RdPu",
+                "local_interaction": "YlOrBr", "local_interaction_additive": "copper_r",
+                "local_interaction_kl": "Reds", "local_interaction_kl_additive": "PuBu"}
 COLORS = ["#c9a227", "#8c564b", "#5c6bc0", "#7f7f7f"]          # autres méthodes, dans l'ordre
 OTHER_CMAPS = ["YlOrBr", "copper_r", "Purples", "Greys"]
 BIG_COLOR = "#3a3935"
@@ -51,7 +56,9 @@ METHOD_LABELS = {"global_interaction": "interaction globale", "dml": "DML", INDE
                  "global_interaction_additive": "interaction globale (additive)",
                  "global_interaction_kl": "interaction globale KL",
                  "global_interaction_kl_additive": "interaction globale KL (additive)",
-                 "local_interaction": "interaction locale", "local_interaction_additive": "interaction locale (additive)"}
+                 "local_interaction": "interaction locale", "local_interaction_additive": "interaction locale (additive)",
+                 "local_interaction_kl": "interaction locale KL",
+                 "local_interaction_kl_additive": "interaction locale KL (additive)"}
 PARAM_LABELS = {"alpha": "alpha  (0 = agents indépendants, cross-entropy + vote majoritaire)",
                 "lr": "learning rate des agents (échelle log)",
                 "temperature": "température τ des poids de confiance w_k = softmax(−H_k / τ)  (échelle log)"}
@@ -79,7 +86,8 @@ def _read_json(path: str) -> Optional[dict]:
 
 
 METHOD_ORDER = ["global_interaction", "global_interaction_additive", "global_interaction_kl",
-                "global_interaction_kl_additive", "dml", INDEPENDENT]   # même couleur d'une figure à l'autre
+                "global_interaction_kl_additive", "local_interaction", "local_interaction_additive",
+                "local_interaction_kl", "local_interaction_kl_additive", "dml", INDEPENDENT]   # même couleur d'une figure à l'autre
 
 
 def method_label(method: str) -> str:

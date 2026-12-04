@@ -154,6 +154,18 @@ def local_interaction(ctx, outputs, log_p, raw_log_p, y):
     return ce_soft(cons, log_p)                                      # (batch, K)
 
 
+@register_loss("local_interaction_kl")
+def local_interaction_kl(ctx, outputs, log_p, raw_log_p, y):
+    """
+    I_k = KL(y^cons || y^k) = CE(y^cons, y^k) - H(y^cons) : local_interaction avec le KL,
+    soit global_interaction_kl sans le terme L_glob. Le consensus n'est pas en stop_gradient :
+    -H(y^cons) pousse aussi le consensus à être confiant (sinon KL et CE auraient le même gradient).
+    """
+    cons, log_cons = _global_consensus(ctx, outputs, log_p, raw_log_p)
+    entropy = -tf.reduce_sum(cons * log_cons, axis=-1)                # H(y^cons) (batch,)
+    return ce_soft(cons, log_p) - entropy[:, None]                    # (batch, K)
+
+
 @register_loss("global_interaction_kl")
 def global_interaction_kl(ctx, outputs, log_p, raw_log_p, y):
     """

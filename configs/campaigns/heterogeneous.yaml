@@ -17,7 +17,7 @@
 # (campagne hyperparameter_search), sinon ce sont les valeurs des configs. À la main : lr: [0.01, 0.005].
 experiment: collaboration
 datasets: [cifar100]
-methods: [global_interaction, dml, global_interaction_additive, global_interaction_kl, global_interaction_kl_additive, local_interaction, local_interaction_additive]
+methods: [global_interaction, dml, global_interaction_additive, global_interaction_kl, global_interaction_kl_additive, local_interaction, local_interaction_additive, local_interaction_kl, local_interaction_kl_additive]
 use_tuned_params: true
 settings:
   num_agents: 2                     # pour les architectures seules (resnet32, mobilenetv1, wide_resnet28_10) ; ignoré pour a+b

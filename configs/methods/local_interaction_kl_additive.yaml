@@ -1,0 +1,5 @@
+# Interaction locale avec le KL, forme additive : I_k = KL(y^cons || y^k) (global_interaction_kl sans L_glob = CE(y, y^cons)).
+method: local_interaction_kl_additive
+loss_type: local_interaction_kl
+loss_form: additive
+strategy: simplicial
