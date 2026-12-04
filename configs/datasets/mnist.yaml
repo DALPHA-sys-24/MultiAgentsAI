@@ -1,0 +1,2 @@
+dataset: mnist
+augment_flip: false         # un chiffre retourné n'est plus le même chiffre (crop aléatoire gardé)

@@ -95,3 +95,14 @@ def test_defaults_follow_dml_recipe():
     assert cfg.train_kwargs()["lr_schedule"] == "step"
     search = load_config(HyperparamSearchConfig, "configs/hyperparameter_search.yaml")
     assert (search.lr_schedule, search.batch_size) == ("cosine", 128)
+
+
+def test_mnist_is_available_without_horizontal_flip():
+    """MNIST : dataset enregistré, augmentation sans flip (un chiffre retourné change de sens)."""
+    from collaborative_learning.data import available_datasets
+    from collaborative_learning.utils.config import CollaborationConfig
+    assert "mnist" in available_datasets()
+    cfg = load_config(CollaborationConfig, "configs/collaboration.yaml", overrides={"dataset": "mnist"})
+    assert cfg.augment_flip is True                               # le défaut ne change pas
+    cfg = load_config(CollaborationConfig, "configs/datasets/mnist.yaml")
+    assert cfg.dataset == "mnist" and cfg.augment_flip is False and cfg.train_kwargs()["augment_flip"] is False

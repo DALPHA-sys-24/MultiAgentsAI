@@ -83,7 +83,7 @@ Ordre de lecture des configs pour un point de campagne (la dernière valeur gagn
 │   └── plot_results.py         figures (PNG + PDF) d'une campagne, sans Jupyter
 ├── configs/
 │   ├── defaults.yaml           réglages communs à toutes les expériences
-│   ├── datasets/               fashion_mnist, cifar10, cifar100
+│   ├── datasets/               mnist (sans flip), fashion_mnist, cifar10, cifar100
 │   ├── methods/                global_interaction[_additive], global_interaction_kl[_additive], dml, independent
 │   ├── collaboration.yaml, reference.yaml, hyperparameter_search.yaml
 │   └── campaigns/              alpha_sweep, lr_sweep, tau_sweep, k_sweep, heterogeneous, hyperparameter_search, quick_test
@@ -567,7 +567,7 @@ Les autres réglages (jeu de données, `arch`, `epochs` par essai...) sont fixé
 
 Relancer complète la recherche jusqu'à n_workers × n_trials essais terminés : une recherche finie n'est pas refaite (augmenter n_trials pour ajouter des essais).
 
-Toutes les architectures d'un coup : `grid: {arch: [resnet20, resnet32, resnet56, mobilenetv2, mobilenetv1, wide_resnet28_10]}` dans la campagne `hyperparameter_search` (une recherche par dataset et par architecture). Les agents hétérogènes (`arch: resnet32+mobilenetv2`) prennent chacun l'optimiseur, le lr et le weight decay de la recherche de leur architecture ; les réglages communs (batch, warmup...) viennent de celle du premier agent.
+Toutes les architectures d'un coup : `grid: {arch: [resnet20, resnet32, resnet56, mobilenetv1, mobilenetv2, inceptionv1, wide_resnet28_10]}` dans la campagne `hyperparameter_search` (une recherche par dataset et par architecture). Les agents hétérogènes (`arch: resnet32+mobilenetv2`) prennent chacun l'optimiseur, le lr et le weight decay de la recherche de leur architecture ; les réglages communs (batch, warmup...) viennent de celle du premier agent.
 
 ### Sur le cluster
 
@@ -594,7 +594,7 @@ Campagnes fournies :
 | `lr_sweep` | 8 variantes de l'interaction (globale, locale, CE ou KL) et DML, α = 1, lr ∈ {0.1, 0.01, 0.001, 0.0001}, K = 3, 5 graines, grand modèle au lr* | 370 |
 | `tau_sweep` | 8 variantes de l'interaction (globale, locale, CE ou KL), α = 10, τ ∈ {0.1, 0.3, 1, 3, 10}, K = 3, 5 graines, 50 époques, poids w_k par classe | 410 |
 | `k_sweep` | K ∈ {2, 3, 5, 8}, 9 méthodes, α ∈ {0, 1}, cifar10 et cifar100, 50 époques, un grand modèle par K | 440 |
-| `hyperparameter_search` | resnet20, resnet32, resnet56, mobilenetv2, mobilenetv1, wide_resnet28_10 sur fashion_mnist, cifar10, cifar100, 8 workers × 10 essais | 144 |
+| `hyperparameter_search` | resnet20, resnet32, resnet56, mobilenetv1, mobilenetv2, inceptionv1, wide_resnet28_10 sur mnist, fashion_mnist, cifar10, cifar100, 8 workers × 10 essais | 224 |
 | `heterogeneous` | 2 agents sur cifar100 : les 6 paires de la table 2 de DML (resnet32, mobilenetv1, wide_resnet28_10) + resnet32+mobilenetv2 et resnet56+resnet20, 9 méthodes, α ∈ {0, 1}, 200 époques | 400 |
 | `quick_test` | test local sur CPU (2 époques, 500 images) | 8 |
 

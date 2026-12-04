@@ -68,6 +68,7 @@ CONFIDENCE_KEYS = {"w_max": "val_w_max", "w_on_correct": "val_w_on_correct"}
 CONFIDENCE_DIR = "confidence_weights"      # <dossier du run>/confidence_weights/<tâche>.npz (experiments/common.py)
 CONFIDENCE_SETS = {"val": "validation", "train": "train"}
 CLASS_NAMES = {
+    "mnist": [str(d) for d in range(10)],
     "fashion_mnist": ["T-shirt", "pantalon", "pull", "robe", "manteau", "sandale", "chemise", "basket", "sac",
                       "bottine"],
     "cifar10": ["avion", "auto", "oiseau", "chat", "cerf", "chien", "grenouille", "cheval", "bateau", "camion"],

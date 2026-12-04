@@ -111,6 +111,7 @@ class BaseConfig:
                                                     "par lr_decay_factor (0.3, 0.6, 0.9 x 200 = 60, 120, 180).", kind="list_float")
     lr_decay_factor: float = opt(0.1, "step : facteur du lr à chaque palier.")
     augment: bool = opt(True, "Random crop + flip.")
+    augment_flip: bool = opt(True, "Flip horizontal dans l'augmentation (false pour les chiffres : MNIST).")
 
     val_size: int = opt(5000, "Taille de la validation, tirée du train.")
     train_subset: Optional[int] = opt(None, "N premiers exemples du train (tests rapides).", kind="int_or_none")
@@ -205,6 +206,7 @@ class BaseConfig:
             lr_decay_at=self.lr_decay_at,
             lr_decay_factor=self.lr_decay_factor,
             augment=self.augment,
+            augment_flip=self.augment_flip,
             form=getattr(self, "loss_form", "multiplicative"),
             eval_on=self.eval_on,
             checkpoint_every=self.checkpoint_every,

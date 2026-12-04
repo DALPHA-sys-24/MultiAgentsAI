@@ -1,10 +1,12 @@
 # python -m experiments.hyperparameter_search : meilleurs hyperparamètres d'UN modèle (Optuna).
 # Les meilleurs paramètres sont écrits dans results/hyperparameter_search/<dataset>/<arch>/tuned_params.yaml
 # et repris par les campagnes qui ont « use_tuned_params: true ».
+# Un modèle seul, entraîné avec la cross-entropy classique : aucun agent, aucune collaboration, pas d'alpha.
+# dataset / arch ci-dessous : valeurs pour un lancement direct ; la campagne hyperparameter_search les remplace
+# pour chaque dataset et chaque architecture de sa liste.
 defaults: [defaults, datasets/fashion_mnist]
 arch: resnet20
-loss: ce
-loss_form: multiplicative
+loss: ce                    # cross-entropy seule
 epochs: 20                  # par essai
 # Réglages fixes des essais, gardés comme avant le 2026-12-02 pour que les recherches déjà faites restent valables
 # (des paliers à 30/60/90 % n'ont pas de sens sur 20 époques) ; ils sont écrits dans tuned_params.yaml.

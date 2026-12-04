@@ -151,7 +151,7 @@ print(res["accuracy_consensus"], res["accuracy_agents"])
 | Campagne | Question | Tâches |
 |---|---|---|
 | `quick_test` | le code tourne-t-il ? | 8 |
-| `hyperparameter_search` | meilleurs lr, optimiseur, weight decay par dataset et architecture | 144 |
+| `hyperparameter_search` | meilleurs lr, optimiseur, weight decay par dataset et architecture | 224 |
 | `alpha_sweep` | effet de α | 290 |
 | `lr_sweep` | effet du learning rate | 370 |
 | `tau_sweep` | effet de la température τ, poids w_k | 410 |

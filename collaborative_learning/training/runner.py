@@ -108,6 +108,7 @@ def run_multi_experiment(
     lr_decay_factor: float = 0.1,
     optimizer_kwargs: Union[Dict[str, Any], List[Dict[str, Any]], None] = None,
     augment: bool = True,
+    augment_flip: bool = True,
     per_agent_views: bool = False,
     dropout_rate: float = 0.0,
     seed: Optional[int] = None,
@@ -172,7 +173,7 @@ def run_multi_experiment(
 
     train_ds = make_train_dataset(
         data["x_train"], data["y_train"], batch_size=batch_size, augment=augment,
-        per_agent_views=num_agents if per_agent_views else None, seed=seed,
+        flip=augment_flip, per_agent_views=num_agents if per_agent_views else None, seed=seed,
     )
     val_ds = make_eval_dataset(data["x_val"], data["y_val"]) if len(data["x_val"]) else None
     steps_per_epoch = len(data["x_train"]) // batch_size

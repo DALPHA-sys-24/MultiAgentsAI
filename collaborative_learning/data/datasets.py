@@ -33,6 +33,7 @@ def available_datasets() -> List[str]:
     return list(_LOADERS)
 
 
+register_dataset("mnist")(tf.keras.datasets.mnist.load_data)
 register_dataset("fashion_mnist")(tf.keras.datasets.fashion_mnist.load_data)
 register_dataset("cifar10")(tf.keras.datasets.cifar10.load_data)
 register_dataset("cifar100")(tf.keras.datasets.cifar100.load_data)

@@ -7,9 +7,10 @@
 # Relancer après avoir ajouté une architecture ou un dataset : seules les nouvelles recherches tournent (une recherche
 # qui a déjà n_workers x n_trials essais terminés est sautée) ; augmenter n_trials pour ajouter des essais partout.
 experiment: hyperparameter_search
-datasets: [fashion_mnist, cifar10, cifar100]
+datasets: [mnist, fashion_mnist, cifar10, cifar100]
 settings:
   n_workers: 8
   n_trials: 10                # par worker : 8 x 10 = 80 essais par (dataset, architecture)
 grid:
-  arch: [resnet20, resnet32, resnet56, mobilenetv2, mobilenetv1, wide_resnet28_10]   # mobilenetv1 et wide_resnet28_10 : paires de DML (heterogeneous)
+  # tous les modèles du projet ; wide_resnet28_10 (36.5M paramètres) est de loin le plus long à chercher
+  arch: [resnet20, resnet32, resnet56, mobilenetv1, mobilenetv2, inceptionv1, wide_resnet28_10]
