@@ -83,7 +83,7 @@ Ordre de lecture des configs pour un point de campagne (la dernière valeur gagn
 │   └── plot_results.py         figures (PNG + PDF) d'une campagne, sans Jupyter
 ├── configs/
 │   ├── defaults.yaml           réglages communs à toutes les expériences
-│   ├── datasets/               mnist (sans flip), fashion_mnist, cifar10, cifar100
+│   ├── datasets/               mnist, fashion_mnist, cifar10, cifar100
 │   ├── methods/                global_interaction[_additive], global_interaction_kl[_additive], dml, independent
 │   ├── collaboration.yaml, reference.yaml, hyperparameter_search.yaml
 │   └── campaigns/              alpha_sweep, lr_sweep, tau_sweep, k_sweep, heterogeneous, hyperparameter_search, quick_test

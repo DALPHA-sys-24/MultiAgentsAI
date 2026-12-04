@@ -1,2 +1,3 @@
 dataset: mnist
-augment_flip: false         # un chiffre retourné n'est plus le même chiffre (crop aléatoire gardé)
+augment_flip: true          # flip horizontal gardé comme pour les autres jeux (choix de DALPHA, 2026-12-04) ;
+                            # false = pas de flip (un chiffre retourné n'est plus tout à fait le même chiffre)
